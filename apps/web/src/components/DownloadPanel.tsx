@@ -1,13 +1,6 @@
 import type { FormEvent } from "react";
 import type { DownloadJob, IngestionRecord } from "@myusic/shared";
-import { Button, EmptyState, StatPill } from "./ui";
-
-const SYNC_STATUS_LABELS = {
-  pending: "等待扫描",
-  scanning: "同步中",
-  synced: "已同步",
-  failed: "同步失败"
-};
+import { Button, EmptyState } from "./ui";
 
 export interface DownloadPanelProps {
   jobs: DownloadJob[];
@@ -19,10 +12,7 @@ export interface DownloadPanelProps {
   onSubmit: (event: FormEvent) => void;
   onClearJobs: () => void;
   onCancelJob: (id: string) => void;
-  onDeleteJob: (id: string) => void;
   onRetryJob: (id: string) => void;
-  onOpenIngestions: () => void;
-  onDismissDuplicate: () => void;
 }
 
 export function DownloadPanel({
@@ -35,35 +25,24 @@ export function DownloadPanel({
   onSubmit,
   onClearJobs,
   onCancelJob,
-  onDeleteJob,
-  onRetryJob,
-  onOpenIngestions,
-  onDismissDuplicate
+  onRetryJob
 }: DownloadPanelProps) {
-  const counts = summarizeJobs(jobs);
+  const hasClearable = jobs.some((job) => job.status !== "running");
 
   return (
     <section className="collect-panel">
-      <div className="collect-command">
-        <div className="collect-stats">
-          <StatPill label="进行中" value={counts.running} tone={counts.running ? "warn" : "neutral"} />
-          <StatPill label="已完成" value={counts.done} tone="ok" />
-          <StatPill label="失败" value={counts.failed} tone={counts.failed ? "danger" : "neutral"} />
-        </div>
-      </div>
-
       <form className="collect-form" onSubmit={onSubmit}>
         <input
           aria-label="下载链接"
           id="download-url"
           name="url"
           type="url"
-          placeholder="粘贴链接"
+          placeholder="粘贴音乐链接"
           value={url}
           onChange={(event) => onUrlChange(event.target.value)}
           required
         />
-        <Button className="collect-submit" type="submit" disabled={submitting} aria-label={submitting ? "提交中" : "开始收集"}>
+        <Button className="collect-submit" type="submit" disabled={submitting} aria-label={submitting ? "提交中" : "开始下载"}>
           <svg aria-hidden="true" viewBox="0 0 24 24">
             <path d="M5 12h13" />
             <path d="m13 6 6 6-6 6" />
@@ -71,157 +50,117 @@ export function DownloadPanel({
         </Button>
       </form>
 
-      {error && <p className="error">{error}</p>}
-      {duplicateIngestion && (
-        <div className="duplicate-notice">
-          <span>已存在入库记录，未创建下载任务：{duplicateIngestion.id}</span>
-          <Button variant="secondary" size="compact" type="button" onClick={onOpenIngestions}>查看</Button>
-          <Button variant="secondary" size="compact" type="button" onClick={onDismissDuplicate}>关闭</Button>
-        </div>
-      )}
+      {duplicateIngestion ? (
+        <p className="duplicate-notice">
+          {duplicateIngestion.title ? `《${duplicateIngestion.title}》已经在唱片柜里了` : "这首歌已经在唱片柜里了"}
+        </p>
+      ) : error ? (
+        <p className="error">{error}</p>
+      ) : null}
 
       <div className="section-heading">
-        <div>
-          <h3>任务列表</h3>
-        </div>
-        <Button variant="secondary" type="button" onClick={onClearJobs} disabled={!jobs.length}>清空任务</Button>
+        <h3>下载记录</h3>
+        <Button variant="secondary" type="button" onClick={onClearJobs} disabled={!hasClearable}>清空记录</Button>
       </div>
 
-      <JobList
-        jobs={jobs}
-        onCancel={onCancelJob}
-        onDelete={onDeleteJob}
-        onRetry={onRetryJob}
-        onOpenIngestions={onOpenIngestions}
-      />
+      {!jobs.length ? <EmptyState>暂无下载记录</EmptyState> : (
+        <div className="jobs">
+          {jobs.map((job) => {
+            const state = resolveJobState(job);
+            const title = job.ingestion?.title || extractTitle(job.output) || job.url;
+            const failureText = state.kind === "failed" ? humanFailureHint(job) : "";
+            const detailLog = state.kind === "failed" ? (job.librarySync?.status === "failed" ? job.librarySync.message : job.error || job.output) : "";
+
+            return (
+              <article className={`job collect-job ${state.tone}`} key={job.id}>
+                <div className="collect-job-row">
+                  <div className="collect-job-main">
+                    <div className="collect-job-title">{title}</div>
+                    <div className="collect-job-sub">
+                      <span className={`status ${state.tone}`}>{state.label}</span>
+                      <span className="meta">{formatDate(job.createdAt)}</span>
+                    </div>
+                    {failureText ? <div className="collect-job-hint">{failureText}</div> : null}
+                  </div>
+                  {job.status === "running" ? (
+                    <Button variant="secondary" size="compact" type="button" onClick={() => onCancelJob(job.id)}>取消</Button>
+                  ) : state.canRetry ? (
+                    <Button variant="secondary" size="compact" type="button" onClick={() => onRetryJob(job.id)}>重试</Button>
+                  ) : null}
+                </div>
+                {detailLog ? (
+                  <details className="job-details">
+                    <summary>查看详情</summary>
+                    <pre>{detailLog}</pre>
+                  </details>
+                ) : null}
+              </article>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }
 
-function JobList({
-  jobs,
-  onCancel,
-  onDelete,
-  onRetry,
-  onOpenIngestions
-}: {
-  jobs: DownloadJob[];
-  onCancel: (id: string) => void;
-  onDelete: (id: string) => void;
-  onRetry: (id: string) => void;
-  onOpenIngestions: () => void;
-}) {
-  if (!jobs.length) return <EmptyState>暂无下载任务</EmptyState>;
-
-  return (
-    <div className="jobs">
-      {jobs.map((job) => (
-        <article className={`job collect-job ${job.status}`} key={job.id}>
-          <div className="collect-job-row">
-            <div className="collect-job-main">
-              <span className={`status ${job.status}`}>{statusLabel(job.status)}</span>
-              <div className="url">{job.url}</div>
-              <span className="meta">{formatDate(job.createdAt)}</span>
-            </div>
-            <div className="job-actions">
-              {job.status === "running" && (
-                <Button variant="secondary" size="compact" type="button" onClick={() => onCancel(job.id)}>取消</Button>
-              )}
-              {(job.status === "failed" || job.status === "canceled") && (
-                <Button variant="secondary" size="compact" type="button" onClick={() => onRetry(job.id)}>重试</Button>
-              )}
-              <Button variant="secondary" size="compact" type="button" onClick={() => onDelete(job.id)}>删除</Button>
-            </div>
-          </div>
-          <details className="job-details">
-            <summary>任务详情</summary>
-            <SyncStatus job={job} />
-            <JobIngestionSummary job={job} onOpenIngestions={onOpenIngestions} />
-            {job.error && <pre>{job.error}</pre>}
-            {job.output && <pre>{job.output}</pre>}
-          </details>
-        </article>
-      ))}
-    </div>
-  );
-}
-
-function summarizeJobs(jobs: DownloadJob[]) {
-  return jobs.reduce(
-    (summary, job) => {
-      summary[job.status] += 1;
-      return summary;
-    },
-    { running: 0, done: 0, failed: 0, canceled: 0 }
-  );
-}
-
-function JobIngestionSummary({ job, onOpenIngestions }: { job: DownloadJob; onOpenIngestions: () => void }) {
-  if (job.status === "running") return null;
-
-  if (job.status === "done" && !job.ingestionId && !job.ingestion?.id) {
-    return <div className="job-ingestion-summary muted">入库记录：旧任务未记录</div>;
-  }
-
-  const ingestionId = job.ingestionId || job.ingestion?.id;
-  if (!ingestionId) return null;
-
-  return (
-    <div className="job-ingestion-summary">
-      <span>入库记录：{ingestionId}</span>
-      <Button variant="secondary" size="compact" type="button" onClick={onOpenIngestions}>查看</Button>
-    </div>
-  );
-}
-
-function SyncStatus({ job }: { job: DownloadJob }) {
+function resolveJobState(job: DownloadJob): {
+  kind: "running" | "done" | "failed" | "canceled";
+  tone: "running" | "done" | "failed" | "canceled";
+  label: string;
+  canRetry: boolean;
+} {
   if (job.status === "running") {
-    return (
-      <div className="sync-status muted">
-        <strong>音乐库同步</strong>
-        <span>下载中，完成后会自动触发 Navidrome 扫描。</span>
-      </div>
-    );
+    const progress = extractProgress(job.output);
+    return {
+      kind: "running",
+      tone: "running",
+      label: progress ? `正在下载 ${progress}` : "正在下载…",
+      canRetry: false
+    };
   }
 
-  if (job.status === "failed" || job.status === "canceled") {
-    return (
-      <div className="sync-status muted">
-        <strong>音乐库同步</strong>
-        <span>下载未完成，不会同步到音乐库。</span>
-      </div>
-    );
+  if (job.status === "canceled") {
+    return { kind: "canceled", tone: "canceled", label: "已取消", canRetry: true };
   }
 
-  const sync = job.librarySync;
-  if (!sync) {
-    return (
-      <div className="sync-status muted">
-        <strong>音乐库同步</strong>
-        <span>旧任务没有同步记录。新下载任务会显示扫描状态。</span>
-      </div>
-    );
+  if (job.status === "failed" || job.librarySync?.status === "failed") {
+    return { kind: "failed", tone: "failed", label: "下载失败", canRetry: true };
   }
 
-  return (
-    <div className={`sync-status ${sync.status}`}>
-      <strong>音乐库同步：{SYNC_STATUS_LABELS[sync.status]}</strong>
-      {sync.message ? <span>{sync.message}</span> : null}
-    </div>
-  );
+  if (job.librarySync?.status === "pending" || job.librarySync?.status === "scanning") {
+    return { kind: "running", tone: "running", label: "正在入柜…", canRetry: false };
+  }
+
+  return { kind: "done", tone: "done", label: "已入柜", canRetry: false };
+}
+
+function extractProgress(output: string) {
+  const matches = output.match(/\[download\]\s+(\d+(?:\.\d+)?)%/g);
+  if (!matches?.length) return "";
+  const pct = matches[matches.length - 1].match(/(\d+(?:\.\d+)?)%/)?.[1];
+  return pct ? `${Math.round(Number(pct))}%` : "";
+}
+
+function extractTitle(output: string) {
+  const match = output.match(/Destination:\s+.*[/\\]([^/\\\r\n]+)\.[^./\\\r\n]+/);
+  return match?.[1]?.trim() || "";
+}
+
+function humanFailureHint(job: DownloadJob) {
+  const raw = `${job.error || ""}\n${job.output || ""}\n${job.librarySync?.message || ""}`;
+  if (/bilibili/i.test(job.url) && /412|cookie|login|sign in|风控|需要登录/i.test(raw)) {
+    return "B 站 Cookie 可能已失效，可到“设置”里更新后再重试。";
+  }
+  if (job.librarySync?.status === "failed") {
+    return job.librarySync.message || "音频已下载，但暂未同步到唱片柜，请重试。";
+  }
+  if (/timed out|timeout|network|ECONN|ENOTFOUND/i.test(raw)) {
+    return "网络连接异常，请稍后重试。";
+  }
+  return "";
 }
 
 function formatDate(value?: string) {
   if (!value) return "";
   return new Date(value).toLocaleString();
-}
-
-function statusLabel(status: DownloadJob["status"]) {
-  const labels = {
-    running: "下载中",
-    done: "已完成",
-    failed: "失败",
-    canceled: "已取消"
-  };
-  return labels[status];
 }

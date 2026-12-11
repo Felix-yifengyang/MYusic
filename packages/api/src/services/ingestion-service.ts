@@ -18,39 +18,36 @@ export async function syncDownloadedJobToNavidrome(
   const requestedAt = new Date().toISOString();
   job.librarySync = {
     status: "pending",
-    message: "Waiting for Navidrome to scan this user's library.",
+    message: "正在同步到唱片柜...",
     requestedAt
   };
   job.updatedAt = requestedAt;
   onChange();
 
-  const startStatus = await startNavidromeScan(config, context);
-  job.librarySync = {
-    status: startStatus.scanning ? "scanning" : "synced",
-    message: startStatus.scanning ? "Navidrome is scanning this user's library." : "Navidrome accepted the library scan.",
-    requestedAt,
-    finishedAt: startStatus.scanning ? undefined : new Date().toISOString()
-  };
-  job.updatedAt = new Date().toISOString();
-  onChange();
-
-  if (!startStatus.scanning) {
-    await linkIngestionToNavidrome(job, config, ingestions, requestedAt, "Navidrome scan completed.", context);
-    job.updatedAt = new Date().toISOString();
-    onChange();
-    return;
-  }
-
-  const finalStatus = await waitForNavidromeScan(config, context);
-  if (finalStatus.scanning) {
+  try {
+    const startStatus = await startNavidromeScan(config, context);
     job.librarySync = {
       status: "scanning",
-      message: "Navidrome is still scanning; refresh this user's song list later.",
+      message: "正在扫描唱片柜...",
       requestedAt
     };
-  } else {
-    await linkIngestionToNavidrome(job, config, ingestions, requestedAt, "Synced to Navidrome.", context);
+    job.updatedAt = new Date().toISOString();
+    onChange();
+
+    if (startStatus.scanning) {
+      await waitForNavidromeScan(config, context);
+    }
+
+    await linkIngestionToNavidrome(job, config, ingestions, requestedAt, context);
+  } catch (error) {
+    job.librarySync = {
+      status: "failed",
+      message: error instanceof Error ? error.message : "同步到唱片柜失败。",
+      requestedAt,
+      finishedAt: new Date().toISOString()
+    };
   }
+
   job.updatedAt = new Date().toISOString();
   onChange();
 }
@@ -91,24 +88,28 @@ async function linkIngestionToNavidrome(
   config: ApiConfig,
   ingestions: IngestionRecord[],
   requestedAt: string,
-  baseMessage: string,
   context?: NavidromeContext
 ) {
   if (!job.ingestion) {
     job.librarySync = {
-      status: "synced",
-      message: `${baseMessage} No ingestion record is attached to this job.`,
+      status: "failed",
+      message: "下载已完成，但未能识别音频文件。",
       requestedAt,
       finishedAt: new Date().toISOString()
     };
     return;
   }
 
-  const match = await findNavidromeSongForIngestion(config, job.ingestion, context);
+  let match = await findNavidromeSongForIngestion(config, job.ingestion, context);
+  for (let retry = 0; !match && retry < 2; retry += 1) {
+    await delay(2000);
+    match = await findNavidromeSongForIngestion(config, job.ingestion, context);
+  }
+
   if (!match) {
     job.librarySync = {
-      status: "synced",
-      message: `${baseMessage} No Navidrome song id was matched automatically.`,
+      status: "failed",
+      message: "音频已下载，但唱片柜暂未识别到这首歌，请重试。",
       requestedAt,
       finishedAt: new Date().toISOString()
     };
@@ -126,7 +127,7 @@ async function linkIngestionToNavidrome(
   job.ingestion = updatedIngestion;
   job.librarySync = {
     status: "synced",
-    message: `${baseMessage} Linked Navidrome song id: ${match.song.id}`,
+    message: "已收入唱片柜",
     requestedAt,
     finishedAt: new Date().toISOString()
   };

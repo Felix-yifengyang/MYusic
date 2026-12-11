@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 
-export type ComputerView = "agent" | "collect" | "ingestions" | "settings";
+export type ComputerView = "collect" | "settings";
 
 interface ComputerPageProps {
   active: boolean;
@@ -12,9 +12,7 @@ interface ComputerPageProps {
 }
 
 const computerNavItems: Array<{ view: ComputerView; label: string }> = [
-  { view: "collect", label: "收集" },
-  { view: "agent", label: "问答" },
-  { view: "ingestions", label: "入库" },
+  { view: "collect", label: "下载" },
   { view: "settings", label: "设置" }
 ];
 

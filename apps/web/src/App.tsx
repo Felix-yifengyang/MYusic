@@ -23,14 +23,12 @@ import {
   createDownload,
   createUser as createUserApi,
   addPlaylistSong as addPlaylistSongApi,
-  deleteDownloadJob,
   deleteNavidromeSong as deleteNavidromeSongApi,
   deletePlaylist as deletePlaylistApi,
   getAuthStatus,
   getBilibiliCookieStatus,
   getDiagnostics,
   getHealth,
-  getIngestions,
   getJobs,
   getNavidromeSongs,
   getPlaylists,
@@ -39,7 +37,6 @@ import {
   login as loginApi,
   logout as logoutApi,
   logoutAllDevices as logoutAllDevicesApi,
-  rematchIngestion as rematchIngestionApi,
   removePlaylistSong as removePlaylistSongApi,
   retryDownloadJob,
   saveBilibiliCookie as saveBilibiliCookieApi,
@@ -48,19 +45,15 @@ import {
   initializeAdmin as initializeAdminApi,
   syncUserNavidrome as syncUserNavidromeApi
 } from "./api/client";
-import { AgentPanel } from "./components/AgentPanel";
 import { AuthPanel } from "./components/AuthPanel";
 import { CabinetPage } from "./components/CabinetPage";
 import { ComputerPage } from "./components/ComputerPage";
 import type { ComputerView } from "./components/ComputerPage";
 import { DownloadPanel } from "./components/DownloadPanel";
-import { IngestionPanel } from "./components/IngestionPanel";
-import { ManagedPage } from "./components/ManagedPage";
 import { coverUrl, type PlayerTrack } from "./components/playerTypes";
 import { PlaylistPage } from "./components/PlaylistPage";
 import { RoomPage } from "./components/RoomPage";
 import { SettingsPanel } from "./components/SettingsPanel";
-import { StatusPanel } from "./components/StatusPanel";
 import { TurntablePage } from "./components/TurntablePage";
 import type { AppView } from "./components/TurntablePage";
 
@@ -84,7 +77,6 @@ export function App() {
   const [frontendPreview, setFrontendPreview] = useState(false);
   const [status, setStatus] = useState<RuntimeStatus | null>(null);
   const [jobs, setJobs] = useState<DownloadJob[]>([]);
-  const [ingestions, setIngestions] = useState<IngestionRecord[]>([]);
   const [navidromeSongs, setNavidromeSongs] = useState<NavidromeSong[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [selectedPlaylistId, setSelectedPlaylistId] = useState("");
@@ -114,9 +106,8 @@ export function App() {
   const [navidromeUsernames, setNavidromeUsernames] = useState<Record<string, string>>({});
   const [navidromePasswords, setNavidromePasswords] = useState<Record<string, string>>({});
   const [syncingNavidromeUserId, setSyncingNavidromeUserId] = useState("");
-  const [ingestionMessage, setIngestionMessage] = useState("");
-  const [rematchingIngestionId, setRematchingIngestionId] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const syncedJobIdsRef = useRef<Set<string>>(new Set());
   const activeViewRef = useRef<AppView>("player");
   const authStatusRef = useRef<AuthStatus | null>(null);
   const frontendPreviewRef = useRef(false);
@@ -151,7 +142,6 @@ export function App() {
       if (admin && (activeViewRef.current === "settings" || activeViewRef.current === "collect")) void loadDiagnostics();
       if (admin && activeViewRef.current === "settings") void loadBilibiliCookieStatus();
       if (activeViewRef.current === "player") void loadNavidromeSongs();
-      if (activeViewRef.current === "ingestions") void loadIngestions();
     };
 
     window.addEventListener("focus", onFocus);
@@ -177,7 +167,6 @@ export function App() {
         void loadDiagnostics();
       }
     }
-    if (activeView === "ingestions") void loadIngestions();
   }, [activeView, authStatus]);
 
   useEffect(() => {
@@ -192,7 +181,19 @@ export function App() {
 
     const events = new EventSource("/api/jobs/events");
     events.addEventListener("jobs", (event) => {
-      setJobs(JSON.parse(event.data));
+      const nextJobs = JSON.parse(event.data) as DownloadJob[];
+      setJobs(nextJobs);
+      const newlySynced = nextJobs.some((job) => (
+        job.status === "done"
+        && job.librarySync?.status === "synced"
+        && !syncedJobIdsRef.current.has(job.id)
+      ));
+      for (const job of nextJobs) {
+        if (job.status === "done" && job.librarySync?.status === "synced") {
+          syncedJobIdsRef.current.add(job.id);
+        }
+      }
+      if (newlySynced) void loadNavidromeSongs();
     });
     events.onerror = () => {
       void loadJobs();
@@ -230,7 +231,6 @@ export function App() {
     const tasks: Array<Promise<void>> = [
       loadStatus(),
       loadJobs(),
-      loadIngestions(),
       loadPlaylists()
     ];
     if (isAdmin(auth)) {
@@ -269,7 +269,7 @@ export function App() {
 
     setStatus(null);
     setJobs([]);
-    setIngestions([]);
+    syncedJobIdsRef.current.clear();
     setNavidromeSongs([]);
     setPlaylists([]);
     setSelectedPlaylistId("");
@@ -332,24 +332,17 @@ export function App() {
     }
 
     await getJobs()
-      .then(setJobs)
+      .then((nextJobs) => {
+        for (const job of nextJobs) {
+          if (job.status === "done" && job.librarySync?.status === "synced") {
+            syncedJobIdsRef.current.add(job.id);
+          }
+        }
+        setJobs(nextJobs);
+      })
       .catch(async (caught) => {
         if (await handleAuthApiError(caught, setError)) return;
         setError(errorMessage(caught));
-      });
-  }
-
-  async function loadIngestions() {
-    if (frontendPreviewRef.current) {
-      setIngestions([]);
-      return;
-    }
-
-    await getIngestions()
-      .then(setIngestions)
-      .catch(async (caught) => {
-        if (await handleAuthApiError(caught, setIngestionMessage)) return;
-        setIngestionMessage(errorMessage(caught));
       });
   }
 
@@ -494,30 +487,6 @@ export function App() {
     }
 
     setJobs(await clearDownloadJobs());
-  }
-
-  async function deleteJob(id: string) {
-    if (frontendPreviewRef.current) return;
-
-    setJobs(await deleteDownloadJob(id));
-  }
-
-  async function rematchIngestion(id: string) {
-    if (frontendPreviewRef.current) {
-      setIngestionMessage("前端预览模式不会重新匹配音乐库。");
-      return;
-    }
-
-    setIngestionMessage("");
-    setRematchingIngestionId(id);
-    await rematchIngestionApi(id)
-      .then(async (body) => {
-        await loadIngestions();
-        await loadJobs();
-        setIngestionMessage(body.matched ? "\u5df2\u91cd\u65b0\u5339\u914d Navidrome ID\u3002" : "\u672a\u627e\u5230\u5339\u914d\u7684 Navidrome \u6b4c\u66f2\u3002");
-      })
-      .catch((caught) => setIngestionMessage(errorMessage(caught)))
-      .finally(() => setRematchingIngestionId(""));
   }
 
   async function saveSettings(event: FormEvent) {
@@ -759,7 +728,7 @@ export function App() {
       .then(async () => {
         removeSongFromPlayback(song.id);
         setNavidromeSongs((current) => current.filter((item) => item.id !== song.id));
-        await Promise.all([loadPlaylists(), loadIngestions()]);
+        await loadPlaylists();
       })
       .catch(async (caught) => {
         await handleAuthApiError(caught);
@@ -799,7 +768,6 @@ export function App() {
   function hydrateFrontendPreviewData() {
     setStatus(createPreviewStatus());
     setJobs([]);
-    setIngestions([]);
     setSettings(createPreviewSettings());
     setDiagnostics(createPreviewDiagnostics());
     setCookieStatus(createPreviewCookieStatus());
@@ -847,7 +815,7 @@ export function App() {
 
   function enterComputer() {
     setRoomView("computer");
-    openManagedView("agent");
+    openManagedView("collect");
   }
 
   function enterPlaylist() {
@@ -904,7 +872,7 @@ export function App() {
       {mountedViews.includes("computer") && (
         <ComputerPage
           active={roomView === "computer" && activeView !== "player"}
-          activeView={activeView === "player" ? "agent" : activeView}
+          activeView={activeView === "player" ? "collect" : activeView}
           onNavigate={openComputerView}
           onExitToRoom={closeManagedView}
         >
@@ -915,33 +883,15 @@ export function App() {
             error={error}
             submitting={submitting}
             duplicateIngestion={duplicateIngestion}
-            onUrlChange={setUrl}
+            onUrlChange={(value) => {
+              setUrl(value);
+              if (duplicateIngestion) setDuplicateIngestion(null);
+              if (error) setError("");
+            }}
             onSubmit={submitDownload}
             onClearJobs={clearJobs}
             onCancelJob={cancelJob}
-            onDeleteJob={deleteJob}
             onRetryJob={retryJob}
-            onOpenIngestions={() => {
-              setDuplicateIngestion(null);
-              setError("");
-              setActiveView("ingestions");
-            }}
-            onDismissDuplicate={() => {
-              setDuplicateIngestion(null);
-              setError("");
-            }}
-          />
-        )}
-
-        {activeView === "agent" && <AgentPanel preview={frontendPreview} />}
-
-        {activeView === "ingestions" && (
-          <IngestionPanel
-            ingestions={ingestions}
-            message={ingestionMessage}
-            rematchingId={rematchingIngestionId}
-            onRefresh={loadIngestions}
-            onRematch={rematchIngestion}
           />
         )}
 
@@ -1010,98 +960,6 @@ export function App() {
           onNext={playNext}
           onEnded={playNext}
         />
-      )}
-
-      {activeView === "collect" && roomView !== "computer" && (
-        <ManagedPage title="收集" onBack={closeManagedView}>
-          <DownloadPanel
-            jobs={jobs}
-            url={url}
-            error={error}
-            submitting={submitting}
-            duplicateIngestion={duplicateIngestion}
-            onUrlChange={setUrl}
-            onSubmit={submitDownload}
-            onClearJobs={clearJobs}
-            onCancelJob={cancelJob}
-            onDeleteJob={deleteJob}
-            onRetryJob={retryJob}
-            onOpenIngestions={() => {
-              setDuplicateIngestion(null);
-              setError("");
-              setActiveView("ingestions");
-            }}
-            onDismissDuplicate={() => {
-              setDuplicateIngestion(null);
-              setError("");
-            }}
-          />
-        </ManagedPage>
-      )}
-
-      {activeView === "agent" && roomView !== "computer" && (
-        <ManagedPage title="音乐问答" onBack={closeManagedView}>
-          <AgentPanel preview={frontendPreview} />
-        </ManagedPage>
-      )}
-
-      {activeView === "ingestions" && roomView !== "computer" && (
-        <ManagedPage title="入库" onBack={closeManagedView}>
-          <IngestionPanel
-            ingestions={ingestions}
-            message={ingestionMessage}
-            rematchingId={rematchingIngestionId}
-            onRefresh={loadIngestions}
-            onRematch={rematchIngestion}
-          />
-        </ManagedPage>
-      )}
-
-      {activeView === "settings" && roomView !== "computer" && (
-        <ManagedPage title="设置" onBack={closeManagedView}>
-        <SettingsPanel
-          settings={settings}
-          status={status}
-          authStatus={authStatus}
-          isAdmin={isAdmin(authStatus)}
-          users={users}
-          cookieStatus={cookieStatus}
-          diagnostics={diagnostics}
-          settingsMessage={settingsMessage}
-          bilibiliCookieText={bilibiliCookieText}
-          bilibiliCookieMessage={bilibiliCookieMessage}
-          bilibiliCookieSaving={bilibiliCookieSaving}
-          currentPassword={currentPassword}
-          newPassword={newPassword}
-          passwordMessage={passwordMessage}
-          passwordSaving={passwordSaving}
-          newUserUsername={newUserUsername}
-          newUserPassword={newUserPassword}
-          newUserRole={newUserRole}
-          userMessage={userMessage}
-          userSaving={userSaving}
-          navidromeUsernames={navidromeUsernames}
-          navidromePasswords={navidromePasswords}
-          syncingNavidromeUserId={syncingNavidromeUserId}
-          onSettingsChange={updateSetting}
-          onSettingsSubmit={saveSettings}
-          onCookieContentChange={setBilibiliCookieText}
-          onCookieFileLoad={loadBilibiliCookieFile}
-          onCookieSubmit={saveBilibiliCookie}
-          onCookieClear={() => void clearBilibiliCookie()}
-          onCurrentPasswordChange={setCurrentPassword}
-          onNewPasswordChange={setNewPassword}
-          onPasswordSubmit={changePassword}
-          onLogoutAllDevices={() => void logoutAllDevices()}
-          onNewUserUsernameChange={setNewUserUsername}
-          onNewUserPasswordChange={setNewUserPassword}
-          onNewUserRoleChange={setNewUserRole}
-          onCreateUser={createUser}
-          onNavidromeUsernameChange={(userId, username) => setNavidromeUsernames((current) => ({ ...current, [userId]: username }))}
-          onNavidromePasswordChange={(userId, password) => setNavidromePasswords((current) => ({ ...current, [userId]: password }))}
-          onSyncUserNavidrome={(userId) => void syncUserNavidrome(userId)}
-        />
-        </ManagedPage>
       )}
     </>
   );

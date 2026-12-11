@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { FastifyInstance } from "fastify";
 import type { DownloadJob, IngestionRecord } from "@myusic/shared";
@@ -91,12 +92,18 @@ export function registerJobRoutes(app: FastifyInstance, options: RegisterJobRout
     if (!force) {
       const duplicate = await options.findDuplicateIngestion(config, ingestions, mediaUrl, user?.id);
       if (duplicate) {
-        reply.code(409);
-        return {
-          error: "已存在入库记录，未重复下载。",
-          code: "DUPLICATE_INGESTION",
-          ingestion: duplicate
-        };
+        if (duplicate.outputPath && !fs.existsSync(duplicate.outputPath)) {
+          const index = ingestions.findIndex((item) => item.id === duplicate.id);
+          if (index !== -1) ingestions.splice(index, 1);
+          await persister.save({ ingestions: true });
+        } else {
+          reply.code(409);
+          return {
+            error: "这首歌已经在唱片柜里了。",
+            code: "DUPLICATE_INGESTION",
+            ingestion: duplicate
+          };
+        }
       }
     }
 
@@ -175,10 +182,7 @@ export function registerJobRoutes(app: FastifyInstance, options: RegisterJobRout
   });
 
   app.delete("/api/jobs", async (request) => {
-    for (const job of userJobs(jobs, request.auth?.user.id)) {
-      options.stopRunningJob(job, runningProcesses);
-    }
-    removeUserJobs(jobs, request.auth?.user.id);
+    removeFinishedUserJobs(jobs, request.auth?.user.id);
     await persister.save({ jobs: true });
     return userJobs(jobs, request.auth?.user.id).slice().reverse();
   });
@@ -192,8 +196,8 @@ function belongsToUser(record: { userId?: string }, userId?: string) {
   return userId ? record.userId === userId : true;
 }
 
-function removeUserJobs(jobs: DownloadJob[], userId?: string) {
+function removeFinishedUserJobs(jobs: DownloadJob[], userId?: string) {
   for (let index = jobs.length - 1; index >= 0; index -= 1) {
-    if (belongsToUser(jobs[index], userId)) jobs.splice(index, 1);
+    if (belongsToUser(jobs[index], userId) && jobs[index].status !== "running") jobs.splice(index, 1);
   }
 }

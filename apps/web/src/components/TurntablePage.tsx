@@ -9,7 +9,7 @@ import drawerOpenSoundUrl from "../assets/sound/open.mp3";
 
 gsap.registerPlugin(useGSAP);
 
-export type AppView = "player" | "agent" | "collect" | "ingestions" | "settings";
+export type AppView = "player" | "collect" | "settings";
 
 export interface TurntablePageProps {
   active: boolean;

@@ -140,7 +140,27 @@
 
 .collect-job-main {
   display: grid;
-  gap: 7px;
+  gap: 6px;
+}
+
+.collect-job-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.collect-job-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.collect-job-hint {
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.4;
 }
 
 .job-details {
