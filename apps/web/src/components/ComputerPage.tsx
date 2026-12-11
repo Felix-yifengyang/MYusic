@@ -30,7 +30,18 @@ export function ComputerPage({ active, activeView, children, onNavigate, onExitT
 
   return (
     <main className={`computer-page ${!active ? "is-inactive" : ""}`} aria-hidden={!active}>
-      <div className="computer-workbench">
+      <button
+        className="computer-exit-zone"
+        type="button"
+        aria-label="返回房间"
+        onClick={onExitToRoom}
+      />
+      <div
+        className="computer-workbench"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) onExitToRoom();
+        }}
+      >
         <section className="computer-terminal-shell" aria-label="Monitor">
           <div className="computer-monitor">
             <div className="computer-bezel">
@@ -47,9 +58,6 @@ export function ComputerPage({ active, activeView, children, onNavigate, onExitT
                         {item.label}
                       </button>
                     ))}
-                    <button className="computer-back-button" type="button" onClick={onExitToRoom}>
-                      返回
-                    </button>
                   </nav>
                   <div className="computer-crt-content">
                     {children}

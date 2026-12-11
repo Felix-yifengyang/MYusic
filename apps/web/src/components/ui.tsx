@@ -13,12 +13,12 @@ export function Button({
   type = "button",
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "primary" | "secondary";
+  variant?: "primary" | "secondary" | "danger";
   size?: "default" | "compact";
 }) {
   return (
     <button
-      className={cx("button", variant === "secondary" && "secondary", size === "compact" && "compact", className)}
+      className={cx("button", variant === "secondary" && "secondary", variant === "danger" && "danger", size === "compact" && "compact", className)}
       type={type}
       {...props}
     />
@@ -37,28 +37,33 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 export function Panel({
   title,
   description,
+  icon,
   wide = false,
   className,
   children
 }: {
   title?: string;
   description?: string;
+  icon?: string;
   wide?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   return (
     <section className={cx("settings-card", wide && "wide", className)}>
-      {(title || description) && <PanelHeader title={title || ""} description={description} />}
+      {(title || description) && <PanelHeader title={title || ""} description={description} icon={icon} />}
       {children}
     </section>
   );
 }
 
-function PanelHeader({ title, description }: { title: string; description?: string }) {
+function PanelHeader({ title, description, icon }: { title: string; description?: string; icon?: string }) {
   return (
     <div className="settings-card-header">
-      <h2>{title}</h2>
+      <div className="settings-card-title-row">
+        {icon ? <img className="settings-card-icon" src={icon} alt="" aria-hidden="true" draggable={false} /> : null}
+        <h2>{title}</h2>
+      </div>
       {description ? <p>{description}</p> : null}
     </div>
   );

@@ -932,6 +932,7 @@ export function App() {
             onCurrentPasswordChange={setCurrentPassword}
             onNewPasswordChange={setNewPassword}
             onPasswordSubmit={changePassword}
+            onLogout={() => void logout()}
             onLogoutAllDevices={() => void logoutAllDevices()}
             onNewUserUsernameChange={setNewUserUsername}
             onNewUserPasswordChange={setNewUserPassword}
