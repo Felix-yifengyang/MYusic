@@ -5,17 +5,17 @@ import { coverUrl } from "./playerTypes";
 import { Button } from "./ui";
 
 const cabinetScene = new URL(
-  "../assets/images/cabinet/bg-cabinet.png",
+  "../assets/images/cabinet/bg-cabinet.webp",
   import.meta.url,
 ).href;
 
 const paginationPrev = new URL(
-  "../assets/images/cabinet/cabinet-pagination-prev.png",
+  "../assets/images/cabinet/cabinet-pagination-prev.webp",
   import.meta.url,
 ).href;
 
 const paginationNext = new URL(
-  "../assets/images/cabinet/cabinet-pagination-next.png",
+  "../assets/images/cabinet/cabinet-pagination-next.webp",
   import.meta.url,
 ).href;
 

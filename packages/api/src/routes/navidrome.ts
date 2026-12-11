@@ -72,6 +72,7 @@ export function registerNavidromeRoutes(app: FastifyInstance, options: RegisterN
     }
 
     await unlinkIfExists(resolved.filePath);
+    if (context?.libraryId) songAccessCache.delete(`${context.libraryId}:${song.id}`);
     await cleanupAfterDelete(song.id, userId, libraryRoot, resolved.filePath, resolved.relativePath, jobs, ingestions, playlists, persister);
 
     await startNavidromeScan(config, context);
@@ -180,10 +181,23 @@ async function unlinkIfExists(filePath: string) {
   });
 }
 
+const SONG_ACCESS_TTL_MS = 60_000;
+const songAccessCache = new Map<string, number>();
+
 async function canAccessSong(config: ApiConfig, songId: string, context: ReturnType<typeof getUserNavidromeContext>) {
   if (context && !context.libraryId) return false;
   if (!context) return true;
-  return Boolean(await getNavidromeSong(config, songId, context));
+
+  const key = `${context.libraryId}:${songId}`;
+  const now = Date.now();
+  if ((songAccessCache.get(key) || 0) > now) return true;
+
+  const allowed = Boolean(await getNavidromeSong(config, songId, context));
+  if (allowed) {
+    if (songAccessCache.size > 2000) songAccessCache.clear();
+    songAccessCache.set(key, now + SONG_ACCESS_TTL_MS);
+  }
+  return allowed;
 }
 
 function delay(ms: number) {

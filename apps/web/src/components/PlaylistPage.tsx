@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { NavidromeSong, Playlist } from "@myusic/shared";
 import { coverUrl } from "./playerTypes";
 
-const backboardAsset = new URL("../assets/images/playlist/playlist-backboard.png", import.meta.url).href;
-const sheetAsset = new URL("../assets/images/playlist/playlist-sheet.png", import.meta.url).href;
-const clipAsset = new URL("../assets/images/playlist/playlist-clip.png", import.meta.url).href;
-const tabAsset = new URL("../assets/images/playlist/playlist-tab.png", import.meta.url).href;
+const backboardAsset = new URL("../assets/images/playlist/playlist-backboard.webp", import.meta.url).href;
+const sheetAsset = new URL("../assets/images/playlist/playlist-sheet.webp", import.meta.url).href;
+const clipAsset = new URL("../assets/images/playlist/playlist-clip.webp", import.meta.url).href;
+const tabAsset = new URL("../assets/images/playlist/playlist-tab.webp", import.meta.url).href;
 
 interface PlaylistPageProps {
   active: boolean;

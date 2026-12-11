@@ -2,47 +2,47 @@ import type { CSSProperties } from "react";
 import { useEffect, useState } from "react";
 
 const weatherClear = new URL(
-  "../assets/images/room/weather/weather-clear.png",
+  "../assets/images/room/weather/weather-clear.webp",
   import.meta.url,
 ).href;
 const weatherCloudy = new URL(
-  "../assets/images/room/weather/weather-cloudy.png",
+  "../assets/images/room/weather/weather-cloudy.webp",
   import.meta.url,
 ).href;
 const weatherFog = new URL(
-  "../assets/images/room/weather/weather-fog.png",
+  "../assets/images/room/weather/weather-fog.webp",
   import.meta.url,
 ).href;
 const weatherDrizzle = new URL(
-  "../assets/images/room/weather/weather-drizzle.png",
+  "../assets/images/room/weather/weather-drizzle.webp",
   import.meta.url,
 ).href;
 const weatherRain = new URL(
-  "../assets/images/room/weather/weather-rain.png",
+  "../assets/images/room/weather/weather-rain.webp",
   import.meta.url,
 ).href;
 const weatherSnow = new URL(
-  "../assets/images/room/weather/weather-snow.png",
+  "../assets/images/room/weather/weather-snow.webp",
   import.meta.url,
 ).href;
 const weatherThunder = new URL(
-  "../assets/images/room/weather/weather-thunder.png",
+  "../assets/images/room/weather/weather-thunder.webp",
   import.meta.url,
 ).href;
 const roomTable = new URL(
-  "../assets/images/room/turntable-table.png",
+  "../assets/images/room/turntable-table.webp",
   import.meta.url,
 ).href;
 const roomCabinet = new URL(
-  "../assets/images/room/record-cabinet.png",
+  "../assets/images/room/record-cabinet.webp",
   import.meta.url,
 ).href;
 const roomComputer = new URL(
-  "../assets/images/room/computer.png",
+  "../assets/images/room/computer.webp",
   import.meta.url,
 ).href;
 const roomPlaylist = new URL(
-  "../assets/images/room/playlist.png",
+  "../assets/images/room/playlist.webp",
   import.meta.url,
 ).href;
 

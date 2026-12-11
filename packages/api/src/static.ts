@@ -1,6 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
+import zlib from "node:zlib";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+
+const COMPRESSIBLE_EXTS = new Set([".html", ".css", ".js", ".mjs", ".json", ".svg", ".ttf"]);
 
 export function registerStaticRoutes(app: FastifyInstance, webDir: string) {
   app.get("/*", async (request, reply) => {
@@ -29,22 +32,31 @@ async function serveStaticFile(request: FastifyRequest, reply: FastifyReply, web
   }
 
   const stat = fs.statSync(target);
-  const etag = `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
+  const ext = path.extname(target).toLowerCase();
+  const acceptEncoding = String(request.headers["accept-encoding"] || "");
+  const useGzip = stat.size >= 1024 && COMPRESSIBLE_EXTS.has(ext) && /\bgzip\b/i.test(acceptEncoding);
+  const etag = `W/"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}${useGzip ? "-gz" : ""}"`;
   const immutableAsset = requestedFileExists && rawPath.startsWith("/static/");
   reply.header("cache-control", immutableAsset ? "public, max-age=31536000, immutable" : "no-cache");
   reply.header("etag", etag);
   reply.header("last-modified", stat.mtime.toUTCString());
+  if (COMPRESSIBLE_EXTS.has(ext)) reply.header("vary", "Accept-Encoding");
 
   if (request.headers["if-none-match"] === etag) {
     reply.code(304).send();
     return;
   }
 
-  reply.type(contentType(target)).send(fs.readFileSync(target));
+  reply.type(contentType(ext));
+  if (useGzip) {
+    reply.header("content-encoding", "gzip");
+    return reply.send(fs.createReadStream(target).pipe(zlib.createGzip()));
+  }
+
+  return reply.send(fs.createReadStream(target));
 }
 
-function contentType(filePath: string): string {
-  const ext = path.extname(filePath).toLowerCase();
+function contentType(ext: string): string {
   if (ext === ".html") return "text/html; charset=utf-8";
   if (ext === ".css") return "text/css; charset=utf-8";
   if (ext === ".js" || ext === ".mjs") return "text/javascript; charset=utf-8";

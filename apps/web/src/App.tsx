@@ -76,6 +76,7 @@ async function verifySession() {
 
 export function App() {
   const [roomView, setRoomView] = useState<RoomView>("room");
+  const [mountedViews, setMountedViews] = useState<RoomView[]>(["room"]);
   const [activeView, setActiveView] = useState<AppView>("player");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
@@ -122,6 +123,10 @@ export function App() {
   const nowPlaying = queueIndex >= 0 ? queue[queueIndex] : null;
   const previousTrack = queueIndex > 0 ? queue[queueIndex - 1] : null;
   const nextTrack = queueIndex >= 0 && queueIndex < queue.length - 1 ? queue[queueIndex + 1] : null;
+
+  useEffect(() => {
+    setMountedViews((current) => current.includes(roomView) ? current : [...current, roomView]);
+  }, [roomView]);
 
   useEffect(() => {
     activeViewRef.current = activeView;
@@ -275,6 +280,8 @@ export function App() {
     setTurntableSongs([]);
     setQueue([]);
     setQueueIndex(-1);
+    setRoomView("room");
+    setMountedViews(["room"]);
     setCurrentPassword("");
     setNewPassword("");
     setPasswordMessage("");
@@ -802,6 +809,8 @@ export function App() {
     setTurntableSongs([]);
     setQueue([]);
     setQueueIndex(-1);
+    setRoomView("room");
+    setMountedViews(["room"]);
     setError("");
   }
 
@@ -861,39 +870,44 @@ export function App() {
         onEnterPlaylist={enterPlaylist}
       />
 
-      <CabinetPage
-        active={roomView === "cabinet"}
-        songs={navidromeSongs}
-        playlists={playlists}
-        currentTrackKey={nowPlaying?.key || ""}
-        onPlay={playFromCabinet}
-        onAddToPlaylist={addSongToPlaylist}
-        onCreatePlaylist={createPlaylist}
-        onRemoveSong={removePlaylistSong}
-        onDeleteSong={deleteNavidromeSong}
-        onExitToRoom={exitToRoom}
-      />
+      {mountedViews.includes("cabinet") && (
+        <CabinetPage
+          active={roomView === "cabinet"}
+          songs={navidromeSongs}
+          playlists={playlists}
+          currentTrackKey={nowPlaying?.key || ""}
+          onPlay={playFromCabinet}
+          onAddToPlaylist={addSongToPlaylist}
+          onCreatePlaylist={createPlaylist}
+          onRemoveSong={removePlaylistSong}
+          onDeleteSong={deleteNavidromeSong}
+          onExitToRoom={exitToRoom}
+        />
+      )}
 
-      <PlaylistPage
-        active={roomView === "playlists"}
-        playlists={playlists}
-        songs={navidromeSongs}
-        selectedPlaylistId={selectedPlaylistId}
-        onSelectPlaylist={setSelectedPlaylistId}
-        onCreatePlaylist={createPlaylist}
-        onRenamePlaylist={renamePlaylist}
-        onDeletePlaylist={deletePlaylist}
-        onPlaySong={playPlaylist}
-        onRemoveSong={removePlaylistSong}
-        onExitToRoom={exitToRoom}
-      />
+      {mountedViews.includes("playlists") && (
+        <PlaylistPage
+          active={roomView === "playlists"}
+          playlists={playlists}
+          songs={navidromeSongs}
+          selectedPlaylistId={selectedPlaylistId}
+          onSelectPlaylist={setSelectedPlaylistId}
+          onCreatePlaylist={createPlaylist}
+          onRenamePlaylist={renamePlaylist}
+          onDeletePlaylist={deletePlaylist}
+          onPlaySong={playPlaylist}
+          onRemoveSong={removePlaylistSong}
+          onExitToRoom={exitToRoom}
+        />
+      )}
 
-      <ComputerPage
-        active={roomView === "computer" && activeView !== "player"}
-        activeView={activeView === "player" ? "agent" : activeView}
-        onNavigate={openComputerView}
-        onExitToRoom={closeManagedView}
-      >
+      {mountedViews.includes("computer") && (
+        <ComputerPage
+          active={roomView === "computer" && activeView !== "player"}
+          activeView={activeView === "player" ? "agent" : activeView}
+          onNavigate={openComputerView}
+          onExitToRoom={closeManagedView}
+        >
         {activeView === "collect" && (
           <DownloadPanel
             jobs={jobs}
@@ -975,25 +989,28 @@ export function App() {
             onSyncUserNavidrome={(userId) => void syncUserNavidrome(userId)}
           />
         )}
-      </ComputerPage>
+        </ComputerPage>
+      )}
 
-      <TurntablePage
-        active={roomView === "table" && activeView === "player"}
-        songs={turntableSongs}
-        currentTrack={nowPlaying}
-        currentTrackKey={nowPlaying?.key || ""}
-        previousTrack={previousTrack}
-        nextTrack={nextTrack}
-        drawerOpen={drawerOpen}
-        onDrawerOpenChange={setDrawerOpen}
-        onPlay={playFromPlaylist}
-        onExitToRoom={exitToRoom}
-        canPrevious={queueIndex > 0}
-        canNext={queueIndex >= 0 && queueIndex < queue.length - 1}
-        onPrevious={playPrevious}
-        onNext={playNext}
-        onEnded={playNext}
-      />
+      {(mountedViews.includes("table") || queue.length > 0) && (
+        <TurntablePage
+          active={roomView === "table" && activeView === "player"}
+          songs={turntableSongs}
+          currentTrack={nowPlaying}
+          currentTrackKey={nowPlaying?.key || ""}
+          previousTrack={previousTrack}
+          nextTrack={nextTrack}
+          drawerOpen={drawerOpen}
+          onDrawerOpenChange={setDrawerOpen}
+          onPlay={playFromPlaylist}
+          onExitToRoom={exitToRoom}
+          canPrevious={queueIndex > 0}
+          canNext={queueIndex >= 0 && queueIndex < queue.length - 1}
+          onPrevious={playPrevious}
+          onNext={playNext}
+          onEnded={playNext}
+        />
+      )}
 
       {activeView === "collect" && roomView !== "computer" && (
         <ManagedPage title="收集" onBack={closeManagedView}>

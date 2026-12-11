@@ -7,7 +7,7 @@
   min-height: 100dvh;
   overflow: hidden;
   background-image:
-    url("../assets/images/room/bg-room.png"),
+    url("../assets/images/room/bg-room.webp"),
     var(--room-weather-image);
   background-position: center;
   background-repeat: no-repeat;

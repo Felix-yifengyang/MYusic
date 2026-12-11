@@ -142,7 +142,7 @@ export async function proxyNavidromeCover(
   reply: FastifyReply,
   context?: NavidromeContext
 ) {
-  await proxyNavidromeBinary(config, context, "getCoverArt", { id: request.params.id, size: "300" }, request, reply);
+  await proxyNavidromeBinary(config, context, "getCoverArt", { id: request.params.id, size: "300" }, request, reply, "private, max-age=86400");
 }
 
 async function requestJson<T>(config: ApiConfig, context: NavidromeContext | undefined, endpoint: string, params: Record<string, string>) {
@@ -163,19 +163,25 @@ async function proxyNavidromeBinary(
   endpoint: string,
   params: Record<string, string>,
   request: FastifyRequest,
-  reply: FastifyReply
+  reply: FastifyReply,
+  cacheControl?: string
 ) {
   const headers: OutgoingHttpHeaders = {};
-  const range = request.headers.range;
-  if (range) headers.Range = range;
+  if (request.headers.range) headers.Range = request.headers.range;
+  if (cacheControl && request.headers["if-none-match"]) {
+    headers["If-None-Match"] = request.headers["if-none-match"];
+  }
 
   const upstream = await requestNavidromeBinary(buildUrl(config, context, endpoint, params), headers);
   reply.hijack();
   reply.raw.statusCode = upstream.statusCode || 502;
 
-  for (const header of ["accept-ranges", "content-length", "content-range", "content-type"] as const) {
+  for (const header of ["accept-ranges", "content-length", "content-range", "content-type", "etag", "last-modified"] as const) {
     const value = upstream.headers[header];
     if (value) reply.raw.setHeader(header, value);
+  }
+  if (cacheControl && upstream.statusCode && upstream.statusCode < 400) {
+    reply.raw.setHeader("cache-control", cacheControl);
   }
 
   pipeline(upstream, reply.raw, (error) => {
