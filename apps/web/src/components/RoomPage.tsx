@@ -1,5 +1,5 @@
-import type { CSSProperties } from "react";
-import { useEffect, useState } from "react";
+import type { CSSProperties, WheelEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const weatherClear = new URL(
   "../assets/images/room/weather/weather-clear.webp",
@@ -85,17 +85,41 @@ export function RoomPage({
   onEnterComputer,
   onEnterPlaylist
 }: RoomPageProps) {
+  const pageRef = useRef<HTMLElement | null>(null);
   const weatherKind = useRoomWeather();
   const roomStyle: RoomWeatherStyle = {
     "--room-weather-image": weatherKind ? `url("${weatherAssets[weatherKind]}")` : "none",
   };
 
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!page) return;
+    const maxScrollX = page.scrollWidth - page.clientWidth;
+    if (maxScrollX > 0) {
+      page.scrollLeft = Math.min(maxScrollX, Math.max(0, page.scrollWidth * 0.375 - page.clientWidth / 2));
+    }
+    const maxScrollY = page.scrollHeight - page.clientHeight;
+    if (maxScrollY > 0) {
+      page.scrollTop = maxScrollY / 2;
+    }
+  }, []);
+
+  function handleWheel(event: WheelEvent<HTMLElement>) {
+    const page = event.currentTarget;
+    if (page.scrollWidth <= page.clientWidth) return;
+    if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+      page.scrollLeft += event.deltaY;
+    }
+  }
+
   return (
     <main
+      ref={pageRef}
       className={`room-page ${!active ? "is-inactive" : ""}`}
-      style={roomStyle}
       aria-hidden={!active}
+      onWheel={handleWheel}
     >
+      <div className="room-stage" style={roomStyle}>
       <button
         className="room-table-entry"
         type="button"
@@ -148,6 +172,7 @@ export function RoomPage({
           draggable={false}
         />
       </button>
+      </div>
     </main>
   );
 }

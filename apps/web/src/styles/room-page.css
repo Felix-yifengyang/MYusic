@@ -1,23 +1,35 @@
 .room-page {
-  --room-weather-image: none;
-
   position: fixed;
   inset: 0;
   z-index: 20;
-  min-height: 100dvh;
-  overflow: hidden;
-  background-image:
-    url("../assets/images/room/bg-room.webp"),
-    var(--room-weather-image);
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: 100% 100%;
+  overflow: auto;
+  background: #120d0b;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.room-page::-webkit-scrollbar {
+  display: none;
 }
 
 .room-page.is-inactive {
   opacity: 0;
   pointer-events: none;
   visibility: hidden;
+}
+
+.room-stage {
+  --room-weather-image: none;
+
+  position: relative;
+  width: max(100vw, 150dvh);
+  height: max(100dvh, calc(100vw * 2 / 3));
+  background-image:
+    url("../assets/images/room/bg-room.webp"),
+    var(--room-weather-image);
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
 }
 
 .room-table-entry {
