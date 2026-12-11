@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import type { DownloadJob, IngestionRecord } from "@myusic/shared";
 import type { ApiConfig } from "../config";
 import type { NavidromeContext } from "../navidrome";
+import type { StatePersister } from "../persistence/state-persister";
 import { getBlockingDownloadChecks } from "../diagnostics";
 import { requireUserNavidromeContext } from "../services/user-library-service";
 
@@ -12,7 +13,7 @@ export interface RegisterJobRoutesOptions {
   ingestions: IngestionRecord[];
   runningProcesses: Map<string, ChildProcessWithoutNullStreams>;
   jobClients: Set<(jobs: DownloadJob[]) => void>;
-  persist: () => Promise<void>;
+  persister: StatePersister;
   onDownloadDone: (job: DownloadJob, context?: NavidromeContext) => void;
   startDownload: (
     url: string,
@@ -20,14 +21,23 @@ export interface RegisterJobRoutesOptions {
     jobs: DownloadJob[],
     ingestions: IngestionRecord[],
     runningProcesses: Map<string, ChildProcessWithoutNullStreams>,
-    options: { userId?: string; onChange: () => void; onDone: (job: DownloadJob) => void; retryOf?: string }
+    options: {
+      userId?: string;
+      onOutput?: () => void;
+      onChange: (ingestionsChanged?: boolean) => void;
+      onDone: (job: DownloadJob) => void;
+      retryOf?: string;
+    }
   ) => DownloadJob;
   findDuplicateIngestion: (config: ApiConfig, ingestions: IngestionRecord[], url: string, userId?: string) => Promise<IngestionRecord | undefined>;
   stopRunningJob: (job: DownloadJob, runningProcesses: Map<string, ChildProcessWithoutNullStreams>) => void;
 }
 
 export function registerJobRoutes(app: FastifyInstance, options: RegisterJobRoutesOptions) {
-  const { config, jobs, ingestions, runningProcesses, jobClients } = options;
+  const { config, jobs, ingestions, runningProcesses, jobClients, persister } = options;
+  const onJobChange = (ingestionsChanged?: boolean) => {
+    void persister.save({ jobs: true, ingestions: ingestionsChanged });
+  };
 
   app.get("/api/jobs", async (request) => userJobs(jobs, request.auth?.user.id).slice().reverse());
 
@@ -92,11 +102,12 @@ export function registerJobRoutes(app: FastifyInstance, options: RegisterJobRout
 
     const job = options.startDownload(mediaUrl, config, jobs, ingestions, runningProcesses, {
       userId: user?.id,
-      onChange: () => { void options.persist(); },
+      onOutput: persister.notifyJobOutput,
+      onChange: onJobChange,
       onDone: (doneJob) => options.onDownloadDone(doneJob, navidrome)
     });
     reply.code(202);
-    await options.persist();
+    await persister.save({ jobs: true });
     return job;
   });
 
@@ -118,7 +129,7 @@ export function registerJobRoutes(app: FastifyInstance, options: RegisterJobRout
     job.finishedAt = new Date().toISOString();
     job.updatedAt = new Date().toISOString();
     child?.kill();
-    await options.persist();
+    await persister.save({ jobs: true });
     return job;
   });
 
@@ -139,13 +150,14 @@ export function registerJobRoutes(app: FastifyInstance, options: RegisterJobRout
       runningProcesses,
       {
         userId: job.userId || request.auth?.user.id,
-        onChange: () => { void options.persist(); },
+        onOutput: persister.notifyJobOutput,
+        onChange: onJobChange,
         onDone: (doneJob) => options.onDownloadDone(doneJob, navidrome),
         retryOf: job.id
       }
     );
     reply.code(202);
-    await options.persist();
+    await persister.save({ jobs: true });
     return nextJob;
   });
 
@@ -158,7 +170,7 @@ export function registerJobRoutes(app: FastifyInstance, options: RegisterJobRout
 
     options.stopRunningJob(jobs[index], runningProcesses);
     jobs.splice(index, 1);
-    await options.persist();
+    await persister.save({ jobs: true });
     return userJobs(jobs, request.auth?.user.id).slice().reverse();
   });
 
@@ -167,7 +179,7 @@ export function registerJobRoutes(app: FastifyInstance, options: RegisterJobRout
       options.stopRunningJob(job, runningProcesses);
     }
     removeUserJobs(jobs, request.auth?.user.id);
-    await options.persist();
+    await persister.save({ jobs: true });
     return userJobs(jobs, request.auth?.user.id).slice().reverse();
   });
 }

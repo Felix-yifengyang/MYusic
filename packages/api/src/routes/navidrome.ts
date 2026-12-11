@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
+import type { DownloadJob, IngestionRecord, Playlist } from "@myusic/shared";
 import type { ApiConfig } from "../config";
+import type { StatePersister } from "../persistence/state-persister";
 import {
   getNavidromeSong,
   getNavidromeSongs,
@@ -16,10 +18,14 @@ import { getUserNavidromeContext } from "../services/user-library-service";
 
 export interface RegisterNavidromeRoutesOptions {
   config: ApiConfig;
+  jobs: DownloadJob[];
+  ingestions: IngestionRecord[];
+  playlists: Playlist[];
+  persister: StatePersister;
 }
 
 export function registerNavidromeRoutes(app: FastifyInstance, options: RegisterNavidromeRoutesOptions) {
-  const { config } = options;
+  const { config, jobs, ingestions, playlists, persister } = options;
 
   app.get("/api/navidrome/ping", async (request) => {
     const context = getUserNavidromeContext(config, request.auth?.user);
@@ -57,22 +63,17 @@ export function registerNavidromeRoutes(app: FastifyInstance, options: RegisterN
       return { error: "Song not found." };
     }
 
-    const songPathParts = (song.path || "").replace(/\\/g, "/").split("/").filter(Boolean);
-    const relativeSongPath = songPathParts.length >= 3
-      ? [songPathParts[0], ...songPathParts.slice(2)]
-      : songPathParts;
-    const libraryRoot = path.resolve(getUserMusicDir(config, request.auth?.user.id));
-    const filePath = path.resolve(libraryRoot, ...relativeSongPath);
-    const relativePath = filePath ? path.relative(libraryRoot, filePath) : "";
-    if (!relativeSongPath.length || relativePath.startsWith("..") || path.isAbsolute(relativePath) || !fs.existsSync(filePath)) {
+    const userId = request.auth?.user.id;
+    const libraryRoot = path.resolve(getUserMusicDir(config, userId));
+    const resolved = locateSongFile(libraryRoot, song.path || "");
+    if (!resolved) {
       reply.code(409);
       return { error: "Cannot locate this song in the local music library." };
     }
 
-    await fs.promises.unlink(filePath).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return;
-      throw error;
-    });
+    await unlinkIfExists(resolved.filePath);
+    await cleanupAfterDelete(song.id, userId, libraryRoot, resolved.filePath, resolved.relativePath, jobs, ingestions, playlists, persister);
+
     await startNavidromeScan(config, context);
     for (let attempt = 0; attempt < 8; attempt += 1) {
       await delay(1500);
@@ -81,6 +82,101 @@ export function registerNavidromeRoutes(app: FastifyInstance, options: RegisterN
     }
 
     return { ok: true };
+  });
+}
+
+function locateSongFile(root: string, songPath: string) {
+  const parts = songPath.replace(/\\/g, "/").split("/").filter(Boolean);
+  const candidates = parts.length >= 3 ? [[parts[0], ...parts.slice(2)], parts] : [parts];
+
+  for (const segments of candidates) {
+    if (!segments.length) continue;
+    const filePath = path.resolve(root, ...segments);
+    const relativePath = path.relative(root, filePath);
+    if (!isInside(root, filePath) || !fs.existsSync(filePath)) continue;
+    return { filePath, relativePath };
+  }
+  return null;
+}
+
+async function cleanupAfterDelete(
+  songId: string,
+  userId: string | undefined,
+  root: string,
+  filePath: string,
+  relativePath: string,
+  jobs: DownloadJob[],
+  ingestions: IngestionRecord[],
+  playlists: Playlist[],
+  persister: StatePersister
+) {
+  const targetFile = pathKey(filePath);
+  const targetRel = pathKey(relativePath);
+  const removedIds = new Set<string>();
+  const infoFiles = new Set<string>([filePath.replace(/\.[^.\\/]+$/, ".info.json")]);
+  const owned = (item: { userId?: string }) => !userId || item.userId === userId;
+
+  let ingestionsChanged = false;
+  for (let i = ingestions.length - 1; i >= 0; i -= 1) {
+    const item = ingestions[i];
+    if (!owned(item)) continue;
+    const matched = item.navidromeSongId === songId
+      || (item.outputPath && pathKey(path.resolve(item.outputPath)) === targetFile)
+      || (item.relativeOutputPath && pathKey(item.relativeOutputPath) === targetRel);
+    if (!matched) continue;
+
+    removedIds.add(item.id);
+    if (item.infoJsonPath) infoFiles.add(path.resolve(item.infoJsonPath));
+    ingestions.splice(i, 1);
+    ingestionsChanged = true;
+  }
+
+  let jobsChanged = false;
+  for (const job of jobs) {
+    if (!owned(job)) continue;
+    const matched = (job.ingestionId && removedIds.has(job.ingestionId))
+      || (job.ingestion && (removedIds.has(job.ingestion.id) || job.ingestion.navidromeSongId === songId));
+    if (!matched) continue;
+
+    job.ingestionId = undefined;
+    job.ingestion = undefined;
+    job.updatedAt = new Date().toISOString();
+    jobsChanged = true;
+  }
+
+  let playlistsChanged = false;
+  for (const playlist of playlists) {
+    if (!owned(playlist) || !playlist.songIds.includes(songId)) continue;
+    playlist.songIds = playlist.songIds.filter((id) => id !== songId);
+    playlistsChanged = true;
+  }
+
+  for (const infoFile of infoFiles) {
+    if (infoFile !== filePath && infoFile.toLowerCase().endsWith(".info.json") && isInside(root, infoFile)) {
+      await unlinkIfExists(infoFile);
+    }
+  }
+
+  await persister.save({
+    jobs: jobsChanged,
+    ingestions: ingestionsChanged,
+    playlists: playlistsChanged
+  });
+}
+
+function isInside(root: string, target: string) {
+  const rel = path.relative(root, path.resolve(target));
+  return Boolean(rel) && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
+function pathKey(value: string) {
+  const normalized = value.replace(/\\/g, "/").replace(/^\/+/, "");
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
+async function unlinkIfExists(filePath: string) {
+  await fs.promises.unlink(filePath).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
   });
 }
 

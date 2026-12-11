@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { DownloadJob } from "@myusic/shared";
@@ -27,9 +28,14 @@ export function loadJobs(jobStorePath: string, maxJobs: number): DownloadJob[] {
 export function saveJobs(jobStorePath: string, jobs: DownloadJob[], maxJobs: number) {
   fs.mkdirSync(path.dirname(jobStorePath), { recursive: true });
   const trimmed = trimJobs(jobs, maxJobs);
-  const tempPath = `${jobStorePath}.tmp`;
-  fs.writeFileSync(tempPath, JSON.stringify(trimmed, null, 2) + "\n", "utf8");
-  fs.renameSync(tempPath, jobStorePath);
+  const tempPath = `${jobStorePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(tempPath, JSON.stringify(trimmed, null, 2) + "\n", "utf8");
+    fs.renameSync(tempPath, jobStorePath);
+  } catch (error) {
+    fs.rmSync(tempPath, { force: true });
+    throw error;
+  }
 }
 
 export function trimJobs(jobs: DownloadJob[], maxJobs: number) {

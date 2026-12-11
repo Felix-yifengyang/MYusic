@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { IngestionRecord } from "@myusic/shared";
@@ -14,9 +15,14 @@ export function loadIngestions(ingestionStorePath: string): IngestionRecord[] {
 
 export function saveIngestions(ingestionStorePath: string, ingestions: IngestionRecord[]) {
   fs.mkdirSync(path.dirname(ingestionStorePath), { recursive: true });
-  const tempPath = `${ingestionStorePath}.tmp`;
-  fs.writeFileSync(tempPath, JSON.stringify(ingestions, null, 2) + "\n", "utf8");
-  fs.renameSync(tempPath, ingestionStorePath);
+  const tempPath = `${ingestionStorePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(tempPath, JSON.stringify(ingestions, null, 2) + "\n", "utf8");
+    fs.renameSync(tempPath, ingestionStorePath);
+  } catch (error) {
+    fs.rmSync(tempPath, { force: true });
+    throw error;
+  }
 }
 
 export function upsertIngestion(ingestions: IngestionRecord[], record: IngestionRecord) {

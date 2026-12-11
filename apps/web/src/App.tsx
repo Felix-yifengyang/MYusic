@@ -752,7 +752,7 @@ export function App() {
       .then(async () => {
         removeSongFromPlayback(song.id);
         setNavidromeSongs((current) => current.filter((item) => item.id !== song.id));
-        await loadPlaylists();
+        await Promise.all([loadPlaylists(), loadIngestions()]);
       })
       .catch(async (caught) => {
         await handleAuthApiError(caught);

@@ -11,7 +11,8 @@ import { trimJobs } from "../job-store";
 
 export interface StartDownloadOptions {
   userId?: string;
-  onChange: () => void;
+  onOutput?: () => void;
+  onChange: (ingestionsChanged?: boolean) => void;
   onDone: (job: DownloadJob) => void;
   retryOf?: string;
 }
@@ -59,15 +60,17 @@ export function startDownload(
   });
   runningProcesses.set(job.id, child);
 
+  const notifyOutput = options.onOutput ?? (() => options.onChange());
+
   child.stdout.on("data", (data: Buffer) => {
     appendOutput(job, data);
     job.updatedAt = new Date().toISOString();
-    options.onChange();
+    notifyOutput();
   });
   child.stderr.on("data", (data: Buffer) => {
     appendOutput(job, data);
     job.updatedAt = new Date().toISOString();
-    options.onChange();
+    notifyOutput();
   });
   child.on("error", (error) => {
     job.status = "failed";
@@ -93,7 +96,7 @@ export function startDownload(
       job.ingestion = ingestion;
     }
     job.updatedAt = new Date().toISOString();
-    options.onChange();
+    options.onChange(job.status === "done");
 
     if (job.status === "done") {
       options.onDone(job);

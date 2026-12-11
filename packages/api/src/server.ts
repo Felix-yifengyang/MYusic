@@ -9,6 +9,7 @@ import { seedIngestionsFromJobs } from "./ingestion-store";
 import { getLanAddresses } from "./network";
 import { createRepository } from "./persistence";
 import type { AppStateRepository } from "./persistence/repository";
+import { createStatePersister } from "./persistence/state-persister";
 import { registerAuthGuard, registerAuthRoutes } from "./routes/auth";
 import { registerAgentRoutes } from "./routes/agent";
 import { registerIngestionRoutes } from "./routes/ingestions";
@@ -40,9 +41,19 @@ export async function createApiServer(options: CreateApiServerOptions) {
     const statusCode = error instanceof AuthError ? error.statusCode : 500;
     reply.code(statusCode).send({ error: error instanceof Error ? error.message : "Internal Server Error" });
   });
-  const persist = () => persistAndBroadcastState(repository, jobs, ingestions, playlists, jobClients, config.maxJobs);
+  const persister = createStatePersister({
+    repository,
+    jobs,
+    ingestions,
+    playlists,
+    jobClients,
+    maxJobs: config.maxJobs
+  });
+  app.addHook("onClose", async () => {
+    persister.dispose();
+  });
   seedIngestionsFromJobs(ingestions, jobs);
-  await persist();
+  await persister.save({ jobs: true, ingestions: true, playlists: true });
 
   registerAuthRoutes(app, auth);
   registerAuthGuard(app, auth);
@@ -86,17 +97,17 @@ export async function createApiServer(options: CreateApiServerOptions) {
   });
 
   registerSettingsRoutes(app, config, Boolean(auth));
-  registerNavidromeRoutes(app, { config });
+  registerNavidromeRoutes(app, { config, jobs, ingestions, playlists, persister });
   registerPlaylistRoutes(app, {
     config,
     playlists,
-    persist: () => repository.savePlaylists(playlists)
+    persist: () => persister.save({ playlists: true })
   });
   registerIngestionRoutes(app, {
     config,
     jobs,
     ingestions,
-    persist,
+    persist: () => persister.save({ jobs: true, ingestions: true }),
     rematchIngestion
   });
   registerJobRoutes(app, {
@@ -105,10 +116,10 @@ export async function createApiServer(options: CreateApiServerOptions) {
     ingestions,
     runningProcesses,
     jobClients,
-    persist,
+    persister,
     onDownloadDone: (job, context) => {
       void syncDownloadedJobToNavidrome(job, config, ingestions, () => {
-        void persist();
+        void persister.save({ jobs: true, ingestions: true });
       }, context);
     },
     startDownload,
@@ -124,28 +135,4 @@ function readPortFromUrl(url: string) {
   const parsed = new URL(url);
   if (parsed.port) return Number(parsed.port);
   return parsed.protocol === "https:" ? 443 : 80;
-}
-
-function persistAndBroadcastState(
-  repository: AppStateRepository,
-  jobs: DownloadJob[],
-  ingestions: IngestionRecord[],
-  playlists: Playlist[],
-  clients: Set<(jobs: DownloadJob[]) => void>,
-  maxJobs: number
-) {
-  return Promise.all([
-    repository.saveJobs(jobs, maxJobs),
-    repository.saveIngestions(ingestions),
-    repository.savePlaylists(playlists)
-  ]).then(() => {
-    broadcastJobs(jobs, clients);
-  });
-}
-
-function broadcastJobs(jobs: DownloadJob[], clients: Set<(jobs: DownloadJob[]) => void>) {
-  const payload = jobs.slice().reverse();
-  for (const client of clients) {
-    client(payload);
-  }
 }
