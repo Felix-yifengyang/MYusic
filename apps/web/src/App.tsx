@@ -109,6 +109,7 @@ export function App() {
   const [submitting, setSubmitting] = useState(false);
   const syncedJobIdsRef = useRef<Set<string>>(new Set());
   const activeViewRef = useRef<AppView>("player");
+  const roomViewRef = useRef<RoomView>("room");
   const authStatusRef = useRef<AuthStatus | null>(null);
   const frontendPreviewRef = useRef(false);
   const nowPlaying = queueIndex >= 0 ? queue[queueIndex] : null;
@@ -116,6 +117,7 @@ export function App() {
   const nextTrack = queueIndex >= 0 && queueIndex < queue.length - 1 ? queue[queueIndex + 1] : null;
 
   useEffect(() => {
+    roomViewRef.current = roomView;
     setMountedViews((current) => current.includes(roomView) ? current : [...current, roomView]);
   }, [roomView]);
 
@@ -141,7 +143,9 @@ export function App() {
       if (admin && (activeViewRef.current === "settings" || activeViewRef.current === "collect")) void loadStatus();
       if (admin && (activeViewRef.current === "settings" || activeViewRef.current === "collect")) void loadDiagnostics();
       if (admin && activeViewRef.current === "settings") void loadBilibiliCookieStatus();
-      if (activeViewRef.current === "player") void loadNavidromeSongs();
+      if (roomViewRef.current === "cabinet" || roomViewRef.current === "playlists" || roomViewRef.current === "table") {
+        void loadNavidromeSongs();
+      }
     };
 
     window.addEventListener("focus", onFocus);
@@ -150,7 +154,6 @@ export function App() {
 
   useEffect(() => {
     if (!authStatus || (authStatus.enabled && !authStatus.authenticated)) return;
-    if (activeView === "player") void loadNavidromeSongs();
     if (activeView === "settings") {
       if (isAdmin(authStatus)) {
         void loadStatus();

@@ -173,6 +173,7 @@ export interface NavidromeSong {
   suffix?: string;
   size?: number;
   contentType?: string;
+  created?: string;
 }
 
 export interface NavidromeSongsResult {

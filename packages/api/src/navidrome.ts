@@ -72,10 +72,44 @@ export async function getNavidromeSongs(config: ApiConfig, query: string, contex
     };
   }
 
+  const songs = await fetchAllNavidromeSongs(config, context, libraryParams);
+  if (songs.length) return { songs: songs.sort(compareNavidromeSongs) };
+
   const response = await requestJson<RandomSongsPayload>(config, context, "getRandomSongs", { ...libraryParams, size: "500" });
   return {
     songs: normalizeArray(response.randomSongs?.song).sort(compareNavidromeSongs)
   };
+}
+
+async function fetchAllNavidromeSongs(
+  config: ApiConfig,
+  context: NavidromeContext | undefined,
+  libraryParams: Record<string, string>
+) {
+  const pageSize = 500;
+  const maxPages = 20;
+  const songs: NavidromeSong[] = [];
+  const seen = new Set<string>();
+
+  for (let page = 0; page < maxPages; page += 1) {
+    const response = await requestJson<Search3Payload>(config, context, "search3", {
+      ...libraryParams,
+      query: "",
+      songCount: String(pageSize),
+      songOffset: String(page * pageSize),
+      artistCount: "0",
+      albumCount: "0"
+    });
+    const batch = normalizeArray(response.searchResult3?.song);
+    for (const song of batch) {
+      if (seen.has(song.id)) continue;
+      seen.add(song.id);
+      songs.push(song);
+    }
+    if (batch.length < pageSize) break;
+  }
+
+  return songs;
 }
 
 export async function getNavidromeSong(config: ApiConfig, id: string, context?: NavidromeContext): Promise<NavidromeSong | undefined> {

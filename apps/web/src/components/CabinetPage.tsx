@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, MouseEvent as ReactMouseEvent } from "react";
 import type { NavidromeSong, Playlist } from "@myusic/shared";
 import { coverUrl } from "./playerTypes";
@@ -49,16 +49,27 @@ export function CabinetPage({
   onExitToRoom
 }: CabinetPageProps) {
   const [pageIndex, setPageIndex] = useState(0);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [sortBy, setSortBy] = useState<"recent" | "title">("recent");
   const [recordMenu, setRecordMenu] = useState<{ song: NavidromeSong; x: number; y: number } | null>(null);
   const [modalSong, setModalSong] = useState<NavidromeSong | null>(null);
   const [pickedIds, setPickedIds] = useState<string[]>([]);
   const [createFlag, setCreateFlag] = useState(false);
   const [newName, setNewName] = useState("");
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const recordMenuRef = useRef<HTMLDivElement | null>(null);
   const modalDialogRef = useRef<HTMLDialogElement | null>(null);
-  const pageCount = Math.max(1, Math.ceil(songs.length / SONGS_PER_PAGE));
+  const visibleSongs = useMemo(() => {
+    const keyword = searchQuery.trim().toLowerCase();
+    const matched = keyword
+      ? songs.filter((song) => `${song.title} ${song.artist || ""} ${song.album || ""}`.toLowerCase().includes(keyword))
+      : songs;
+    if (sortBy === "title") return matched;
+    return matched.slice().sort((left, right) => (right.created || "").localeCompare(left.created || ""));
+  }, [songs, searchQuery, sortBy]);
+  const pageCount = Math.max(1, Math.ceil(visibleSongs.length / SONGS_PER_PAGE));
   const currentPageIndex = Math.min(pageIndex, pageCount - 1);
-  const pageSongs = songs.slice(currentPageIndex * SONGS_PER_PAGE, (currentPageIndex + 1) * SONGS_PER_PAGE);
+  const pageSongs = visibleSongs.slice(currentPageIndex * SONGS_PER_PAGE, (currentPageIndex + 1) * SONGS_PER_PAGE);
   const cabinetCells = Array.from(
     { length: Math.ceil(pageSongs.length / SONGS_PER_CELL) },
     (_, index) => pageSongs.slice(index * SONGS_PER_CELL, index * SONGS_PER_CELL + SONGS_PER_CELL),
@@ -71,6 +82,9 @@ export function CabinetPage({
     if (!active) return;
 
     const handleKeyboard = (event: KeyboardEvent) => {
+      const typing = event.target instanceof HTMLElement
+        && (event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA");
+
       if (event.key === "Escape" && modalSong) {
         event.preventDefault();
         closePlaylistModal();
@@ -83,7 +97,26 @@ export function CabinetPage({
         return;
       }
 
-      if (event.key === "Escape") onExitToRoom();
+      if (event.key === "Escape" && searchQuery) {
+        event.preventDefault();
+        setSearchQuery("");
+        searchInputRef.current?.blur();
+        return;
+      }
+
+      if (event.key === "Escape") {
+        onExitToRoom();
+        return;
+      }
+
+      if (typing) return;
+
+      if (event.key === "/" && !modalSong) {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+
       if (event.key === "ArrowLeft" && hasPreviousPage) {
         event.preventDefault();
         setPageIndex((index) => Math.max(0, index - 1));
@@ -96,7 +129,7 @@ export function CabinetPage({
 
     window.addEventListener("keydown", handleKeyboard);
     return () => window.removeEventListener("keydown", handleKeyboard);
-  }, [active, hasNextPage, hasPreviousPage, modalSong, onExitToRoom, pageCount, recordMenu]);
+  }, [active, hasNextPage, hasPreviousPage, modalSong, onExitToRoom, pageCount, recordMenu, searchQuery]);
 
   useEffect(() => {
     if (!recordMenu) return;
@@ -116,6 +149,10 @@ export function CabinetPage({
       window.removeEventListener("scroll", closeMenu, true);
     };
   }, [recordMenu]);
+
+  useEffect(() => {
+    setPageIndex(0);
+  }, [searchQuery, sortBy]);
 
   useEffect(() => {
     if (pageIndex >= pageCount) setPageIndex(pageCount - 1);
@@ -198,6 +235,28 @@ export function CabinetPage({
         aria-label="返回房间"
         onClick={onExitToRoom}
       />
+      <div className="cabinet-toolbar" role="search">
+        <input
+          ref={searchInputRef}
+          className="cabinet-search-input"
+          type="search"
+          aria-label="搜索唱片"
+          placeholder="找歌…"
+          value={searchQuery}
+          onChange={(event) => setSearchQuery(event.target.value)}
+        />
+        <button
+          className="cabinet-sort-toggle"
+          type="button"
+          aria-label={`切换排序，当前：${sortBy === "recent" ? "最近加入" : "按歌名"}`}
+          onClick={() => setSortBy((current) => current === "recent" ? "title" : "recent")}
+        >
+          {sortBy === "recent" ? "最近加入" : "按歌名"}
+        </button>
+      </div>
+      {searchQuery.trim() && !visibleSongs.length ? (
+        <div className="cabinet-empty-search">没找到“{searchQuery.trim()}”</div>
+      ) : null}
       {showPagination ? (
         <>
           <button
