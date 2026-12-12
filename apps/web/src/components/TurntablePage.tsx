@@ -7,9 +7,20 @@ import { coverUrl, type PlayerTrack } from "./playerTypes";
 import drawerCloseSoundUrl from "../assets/sound/close.mp3";
 import drawerOpenSoundUrl from "../assets/sound/open.mp3";
 
+const modeLoopIcon = new URL("../assets/images/table/mode-loop.webp", import.meta.url).href;
+const modeSingleIcon = new URL("../assets/images/table/mode-single.webp", import.meta.url).href;
+const modeShuffleIcon = new URL("../assets/images/table/mode-shuffle.webp", import.meta.url).href;
+
 gsap.registerPlugin(useGSAP);
 
 export type AppView = "player" | "collect" | "settings";
+export type PlayMode = "loop" | "single" | "shuffle";
+
+const PLAY_MODE_META: Record<PlayMode, { label: string; icon: string }> = {
+  loop: { label: "列表循环", icon: modeLoopIcon },
+  single: { label: "单曲循环", icon: modeSingleIcon },
+  shuffle: { label: "随机播放", icon: modeShuffleIcon }
+};
 
 export interface TurntablePageProps {
   active: boolean;
@@ -18,9 +29,14 @@ export interface TurntablePageProps {
   currentTrackKey: string;
   previousTrack: PlayerTrack | null;
   nextTrack: PlayerTrack | null;
+  playMode: PlayMode;
+  autoPlay: boolean;
+  initialSeekTime: number;
   drawerOpen: boolean;
   onDrawerOpenChange: (open: boolean) => void;
   onPlay: (song: NavidromeSong) => void;
+  onCyclePlayMode: () => void;
+  onSavePlaybackTime: (trackKey: string, currentTime: number) => void;
   onExitToRoom: () => void;
   canPrevious: boolean;
   canNext: boolean;
@@ -36,9 +52,14 @@ export function TurntablePage({
   currentTrackKey,
   previousTrack,
   nextTrack,
+  playMode,
+  autoPlay,
+  initialSeekTime,
   drawerOpen,
   onDrawerOpenChange,
   onPlay,
+  onCyclePlayMode,
+  onSavePlaybackTime,
   onExitToRoom,
   canPrevious,
   canNext,
@@ -56,6 +77,9 @@ export function TurntablePage({
   const recordChangeIdRef = useRef(0);
   const recordChangeLockedRef = useRef(false);
   const currentTrackKeyRef = useRef(currentTrackKey);
+  const lastSavedTimeAtRef = useRef(0);
+  const appliedSeekTrackRef = useRef("");
+  const onSavePlaybackTimeRef = useRef(onSavePlaybackTime);
   const audioRetryRef = useRef({ trackKey: "", attempts: 0 });
   const drawerSoundRef = useRef<DrawerSoundState>({
     context: null,
@@ -102,6 +126,10 @@ export function TurntablePage({
     commitDrawerOpenRef.current = commitDrawerOpen;
   }, [commitDrawerOpen]);
 
+  useEffect(() => {
+    onSavePlaybackTimeRef.current = onSavePlaybackTime;
+  }, [onSavePlaybackTime]);
+
   useGSAP(() => {
     return () => {
       pendingRecordSelectionRef.current = null;
@@ -119,6 +147,10 @@ export function TurntablePage({
 
   useEffect(() => {
     const flushWhenHidden = () => {
+      const audio = audioRef.current;
+      if (audio && currentTrackKeyRef.current) {
+        onSavePlaybackTimeRef.current(currentTrackKeyRef.current, audio.currentTime || 0);
+      }
       if (document.visibilityState === "hidden") flushPendingRecordSelection();
     };
 
@@ -166,13 +198,13 @@ export function TurntablePage({
       if (event.key === "ArrowLeft" && canPrevious) {
         event.preventDefault();
         const sourceRecord = pageRef.current?.querySelector<HTMLElement>(".side-record-previous .side-record-disc");
-        changeRecord(onPrevious, sourceRecord ?? undefined);
+        changeRecord(onPrevious, sourceRecord ?? undefined, false, true);
       }
 
       if (event.key === "ArrowRight" && canNext) {
         event.preventDefault();
         const sourceRecord = pageRef.current?.querySelector<HTMLElement>(".side-record-next .side-record-disc");
-        changeRecord(onNext, sourceRecord ?? undefined);
+        changeRecord(onNext, sourceRecord ?? undefined, false, true);
       }
     };
 
@@ -196,16 +228,22 @@ export function TurntablePage({
     }
   }
 
-  function changeRecord(selectTrack: () => void, sourceRecord?: HTMLElement, closeDrawer = false) {
+  function changeRecord(selectTrack: () => void, sourceRecord?: HTMLElement, closeDrawer = false, isRelative = false) {
     const record = recordRef.current;
-    if (!active || !record || isDocumentHidden()) {
+    const interruptInFlight = recordChangeLockedRef.current;
+    if (!active || !record || isDocumentHidden() || interruptInFlight) {
+      if (interruptInFlight && isRelative) {
+        commitPendingRecordSelection();
+      } else {
+        pendingRecordSelectionRef.current = null;
+      }
       recordChangeIdRef.current += 1;
-      pendingRecordSelectionRef.current = null;
       recordChangeTimelineRef.current?.kill();
       recordChangeTimelineRef.current = null;
       flyingRecordRef.current?.remove();
       flyingRecordRef.current = null;
       restoreHiddenSourceRecord(hiddenSourceRecordRef);
+      restoreTurntableRecord(recordRef);
       recordChangeLockedRef.current = false;
       drawerGestureRef.current.active = false;
       setDrawerDragProgress(null);
@@ -338,6 +376,7 @@ export function TurntablePage({
     const nextTime = (Number(value) / 100) * duration;
     audio.currentTime = nextTime;
     updateAudioState((state) => ({ ...state, currentTime: nextTime }));
+    if (currentTrack) onSavePlaybackTime(currentTrack.key, nextTime);
   }
 
   function changeVolume(value: string) {
@@ -348,13 +387,20 @@ export function TurntablePage({
   }
 
   function advanceToNextTrack() {
+    if (playMode === "single" && audioRef.current && currentTrack) {
+      audioRef.current.currentTime = 0;
+      updateAudioState((state) => ({ ...state, currentTime: 0 }));
+      void audioRef.current.play().catch(() => undefined);
+      return;
+    }
+
     updateAudioState((state) => ({ ...state, playing: false }));
     if (!canNext) return;
 
     const sourceRecord = active
       ? pageRef.current?.querySelector<HTMLElement>(".side-record-next .side-record-disc")
       : undefined;
-    changeRecord(onEnded, sourceRecord ?? undefined);
+    changeRecord(onEnded, sourceRecord ?? undefined, false, true);
   }
 
   function handleAudioError() {
@@ -447,14 +493,21 @@ export function TurntablePage({
               side="previous"
               track={previousTrack}
               disabled={!canPrevious}
-              onClick={(sourceRecord) => changeRecord(onPrevious, sourceRecord)}
+              onClick={(sourceRecord) => changeRecord(onPrevious, sourceRecord, false, true)}
             />
 
             <section className="machine" aria-label="唱片机">
               <div className="plinth">
                 <span className="turntable-base-asset" aria-hidden="true" />
                 <div className="platter" aria-hidden="true" />
-                <VinylRecord ref={recordRef} className="record" coverUrl={currentTrack?.coverUrl} spinning={playing} />
+                <VinylRecord
+                  ref={recordRef}
+                  className={`record ${currentTrack ? "is-interactive" : ""}`}
+                  coverUrl={currentTrack?.coverUrl}
+                  spinning={playing}
+                  ariaLabel={currentTrack ? (playing ? "暂停播放" : "开始播放") : undefined}
+                  onClick={currentTrack ? () => void togglePlayback() : undefined}
+                />
                 <button
                   className={`tonearm ${playing ? "is-playing" : ""}`}
                   type="button"
@@ -473,7 +526,7 @@ export function TurntablePage({
                 {currentTrack && (
                   <audio
                     ref={audioRef}
-                    autoPlay
+                    autoPlay={autoPlay}
                     preload="auto"
                     src={currentTrack.streamUrl}
                     aria-label="当前播放音频"
@@ -487,38 +540,63 @@ export function TurntablePage({
                       const audio = event.currentTarget;
                       const nextDuration = audio.duration || 0;
                       audio.volume = volume;
-                      updateAudioState((state) => ({ ...state, duration: nextDuration }));
+                      let restoredTime = audio.currentTime;
+                      if (initialSeekTime > 0 && appliedSeekTrackRef.current !== currentTrack.key && nextDuration > 1) {
+                        appliedSeekTrackRef.current = currentTrack.key;
+                        restoredTime = Math.min(initialSeekTime, Math.max(0, nextDuration - 1));
+                        audio.currentTime = restoredTime;
+                      }
+                      updateAudioState((state) => ({ ...state, duration: nextDuration, currentTime: restoredTime }));
                     }}
-                    onPause={() => updateAudioState((state) => ({ ...state, playing: false }))}
+                    onPause={(event) => {
+                      updateAudioState((state) => ({ ...state, playing: false }));
+                      onSavePlaybackTime(currentTrack.key, event.currentTarget.currentTime || 0);
+                    }}
                     onPlay={() => updateAudioState((state) => ({ ...state, playing: true }))}
                     onTimeUpdate={(event) => {
                       const nextTime = event.currentTarget.currentTime;
                       updateAudioState((state) => ({ ...state, currentTime: nextTime }));
+                      const now = Date.now();
+                      if (now - lastSavedTimeAtRef.current >= 3000) {
+                        lastSavedTimeAtRef.current = now;
+                        onSavePlaybackTime(currentTrack.key, nextTime);
+                      }
                     }}
                   />
                 )}
               </div>
-              <section className="volume-console" aria-label="音量控制">
-                <div className="volume-console-face" aria-hidden="true">
-                  <span className="volume-track-asset" />
-                  <span className="volume-thumb-asset" />
-                </div>
-                <input
-                  aria-label="音量"
-                  max="100"
-                  min="0"
-                  onChange={(event) => changeVolume(event.target.value)}
-                  type="range"
-                  value={Math.round(volume * 100)}
-                />
-              </section>
+              <div className="table-side-controls">
+                <section className="volume-console" aria-label="音量控制">
+                  <div className="volume-console-face" aria-hidden="true">
+                    <span className="volume-track-asset" />
+                    <span className="volume-thumb-asset" />
+                  </div>
+                  <input
+                    aria-label="音量"
+                    max="100"
+                    min="0"
+                    onChange={(event) => changeVolume(event.target.value)}
+                    type="range"
+                    value={Math.round(volume * 100)}
+                  />
+                </section>
+                <button
+                  className="play-mode-button"
+                  type="button"
+                  aria-label={PLAY_MODE_META[playMode].label}
+                  title={PLAY_MODE_META[playMode].label}
+                  onClick={onCyclePlayMode}
+                >
+                  <img src={PLAY_MODE_META[playMode].icon} alt="" aria-hidden="true" draggable={false} />
+                </button>
+              </div>
             </section>
 
             <SideRecord
               side="next"
               track={nextTrack}
               disabled={!canNext}
-              onClick={(sourceRecord) => changeRecord(onNext, sourceRecord)}
+              onClick={(sourceRecord) => changeRecord(onNext, sourceRecord, false, true)}
             />
 
             {currentTrack && (
@@ -682,16 +760,33 @@ function VinylRecord({
   className = "",
   loading,
   spinning = false,
+  ariaLabel,
+  onClick,
   ref
 }: {
   coverUrl?: string;
   className?: string;
   loading?: "eager" | "lazy";
   spinning?: boolean;
+  ariaLabel?: string;
+  onClick?: () => void;
   ref?: Ref<HTMLSpanElement>;
 }) {
   return (
-    <span ref={ref} className={`vinyl-record ${className} ${spinning ? "spinning" : ""}`}>
+    <span
+      ref={ref}
+      className={`vinyl-record ${className} ${spinning ? "spinning" : ""}`}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      aria-label={ariaLabel}
+      onClick={onClick}
+      onKeyDown={onClick ? (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onClick();
+        }
+      } : undefined}
+    >
       <span className="vinyl-record-disc" aria-hidden="true" />
       <span className="vinyl-record-label">
         {coverUrl ? <img alt="" loading={loading} src={coverUrl} /> : null}

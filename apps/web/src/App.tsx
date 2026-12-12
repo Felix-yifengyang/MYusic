@@ -56,7 +56,7 @@ import { PlaylistPage } from "./components/PlaylistPage";
 import { RoomPage } from "./components/RoomPage";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { TurntablePage } from "./components/TurntablePage";
-import type { AppView } from "./components/TurntablePage";
+import type { AppView, PlayMode } from "./components/TurntablePage";
 
 type ManagedView = Exclude<AppView, "player">;
 type RoomView = "room" | "table" | "cabinet" | "computer" | "playlists";
@@ -88,6 +88,10 @@ export function App() {
   const [turntableSongs, setTurntableSongs] = useState<NavidromeSong[]>([]);
   const [queue, setQueue] = useState<PlayerTrack[]>([]);
   const [queueIndex, setQueueIndex] = useState(-1);
+  const [playMode, setPlayMode] = useState<PlayMode>(() => readSavedPlaybackSession()?.playMode || "loop");
+  const [nextShuffleIndex, setNextShuffleIndex] = useState(-1);
+  const [autoPlayTrack, setAutoPlayTrack] = useState(true);
+  const [initialSeekTime, setInitialSeekTime] = useState(0);
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
   const [duplicateIngestion, setDuplicateIngestion] = useState<IngestionRecord | null>(null);
@@ -108,13 +112,30 @@ export function App() {
   const [syncingNavidromeUserId, setSyncingNavidromeUserId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const syncedJobIdsRef = useRef<Set<string>>(new Set());
+  const shuffleHistoryRef = useRef<number[]>([]);
+  const savedSessionRef = useRef<SavedPlaybackSession | null>(readSavedPlaybackSession());
+  const restoredSessionRef = useRef(false);
+  const playbackTimeRef = useRef(0);
   const activeViewRef = useRef<AppView>("player");
   const roomViewRef = useRef<RoomView>("room");
   const authStatusRef = useRef<AuthStatus | null>(null);
   const frontendPreviewRef = useRef(false);
   const nowPlaying = queueIndex >= 0 ? queue[queueIndex] : null;
-  const previousTrack = queueIndex > 0 ? queue[queueIndex - 1] : null;
-  const nextTrack = queueIndex >= 0 && queueIndex < queue.length - 1 ? queue[queueIndex + 1] : null;
+  const canNavigateQueue = queue.length > 1 && queueIndex >= 0;
+  const previousIndex = !canNavigateQueue
+    ? -1
+    : playMode === "shuffle" && shuffleHistoryRef.current.length > 0
+      ? shuffleHistoryRef.current[shuffleHistoryRef.current.length - 1]
+      : (queueIndex - 1 + queue.length) % queue.length;
+  const nextIndex = !canNavigateQueue
+    ? -1
+    : playMode === "shuffle"
+      ? (nextShuffleIndex >= 0 && nextShuffleIndex < queue.length && nextShuffleIndex !== queueIndex
+        ? nextShuffleIndex
+        : (queueIndex + 1) % queue.length)
+      : (queueIndex + 1) % queue.length;
+  const previousTrack = previousIndex >= 0 ? queue[previousIndex] : null;
+  const nextTrack = nextIndex >= 0 ? queue[nextIndex] : null;
 
   useEffect(() => {
     roomViewRef.current = roomView;
@@ -176,6 +197,49 @@ export function App() {
     if (!authStatus || (authStatus.enabled && !authStatus.authenticated)) return;
     if (roomView === "cabinet" || roomView === "playlists" || roomView === "table") void loadNavidromeSongs();
   }, [roomView, authStatus]);
+
+  useEffect(() => {
+    if (playMode !== "shuffle" || queue.length <= 1 || queueIndex < 0) {
+      setNextShuffleIndex(-1);
+      return;
+    }
+    setNextShuffleIndex((current) => (
+      current >= 0 && current < queue.length && current !== queueIndex
+        ? current
+        : pickRandomIndex(queue.length, queueIndex)
+    ));
+  }, [playMode, queue.length, queueIndex]);
+
+  useEffect(() => {
+    if (restoredSessionRef.current || queue.length > 0 || !navidromeSongs.length) return;
+    restoredSessionRef.current = true;
+    const saved = savedSessionRef.current;
+    if (!saved?.currentSongId) return;
+
+    const songById = new Map(navidromeSongs.map((song) => [song.id, song]));
+    const restoredSongs = saved.queueSongIds.map((id) => songById.get(id)).filter(Boolean) as NavidromeSong[];
+    const fallbackSong = songById.get(saved.currentSongId);
+    const finalSongs = restoredSongs.length ? restoredSongs : (fallbackSong ? [fallbackSong] : []);
+    if (!finalSongs.length) return;
+
+    const restoredIndex = Math.max(0, finalSongs.findIndex((song) => song.id === saved.currentSongId));
+    playbackTimeRef.current = saved.currentTime > 0 ? saved.currentTime : 0;
+    setAutoPlayTrack(false);
+    setInitialSeekTime(playbackTimeRef.current);
+    setTurntableSongs(finalSongs);
+    setQueue(finalSongs.map(navidromePlayerTrack));
+    setQueueIndex(restoredIndex);
+  }, [navidromeSongs, queue.length]);
+
+  useEffect(() => {
+    const currentSong = queueIndex >= 0 ? turntableSongs[queueIndex] : undefined;
+    persistPlaybackSession({
+      playMode,
+      queueSongIds: turntableSongs.map((song) => song.id),
+      currentSongId: currentSong?.id || "",
+      currentTime: playbackTimeRef.current
+    });
+  }, [playMode, turntableSongs, queueIndex]);
 
   useEffect(() => {
     if (activeView !== "collect") return;
@@ -672,6 +736,11 @@ export function App() {
     const nextTurntableSongs = index >= 0
       ? navidromeSongs.slice(index).concat(navidromeSongs.slice(0, index))
       : [song];
+    restoredSessionRef.current = true;
+    shuffleHistoryRef.current = [];
+    playbackTimeRef.current = 0;
+    setAutoPlayTrack(true);
+    setInitialSeekTime(0);
     setTurntableSongs(nextTurntableSongs);
     setQueue(nextTurntableSongs.map(navidromePlayerTrack));
     setQueueIndex(0);
@@ -679,7 +748,17 @@ export function App() {
 
   function playFromPlaylist(song: NavidromeSong) {
     const index = turntableSongs.findIndex((item) => item.id === song.id);
-    if (index >= 0) setQueueIndex(index);
+    if (index < 0) return;
+    restoredSessionRef.current = true;
+    playbackTimeRef.current = 0;
+    setAutoPlayTrack(true);
+    setInitialSeekTime(0);
+    setQueueIndex((current) => {
+      if (playMode === "shuffle" && current >= 0 && current !== index) {
+        shuffleHistoryRef.current = [...shuffleHistoryRef.current.slice(-49), current];
+      }
+      return index;
+    });
   }
 
   function playPlaylist(playlist: Playlist, songId: string) {
@@ -687,6 +766,11 @@ export function App() {
     const nextTurntableSongs = playlist.songIds.map((songId) => songById.get(songId)).filter(Boolean) as NavidromeSong[];
     const index = nextTurntableSongs.findIndex((song) => song.id === songId);
     if (index < 0) return;
+    restoredSessionRef.current = true;
+    shuffleHistoryRef.current = [];
+    playbackTimeRef.current = 0;
+    setAutoPlayTrack(true);
+    setInitialSeekTime(0);
     setTurntableSongs(nextTurntableSongs);
     setQueue(nextTurntableSongs.map(navidromePlayerTrack));
     setQueueIndex(index);
@@ -694,12 +778,60 @@ export function App() {
     setRoomView("table");
   }
 
+  function cyclePlayMode() {
+    setPlayMode((current) => {
+      if (current === "loop") return "single";
+      if (current === "single") return "shuffle";
+      return "loop";
+    });
+  }
+
+  function savePlaybackTime(trackKey: string, time: number) {
+    const currentSong = queueIndex >= 0 ? turntableSongs[queueIndex] : undefined;
+    if (!currentSong || `navidrome:${currentSong.id}` !== trackKey) return;
+    playbackTimeRef.current = time;
+    persistPlaybackSession({
+      playMode,
+      queueSongIds: turntableSongs.map((song) => song.id),
+      currentSongId: currentSong.id,
+      currentTime: time
+    });
+  }
+
   function playPrevious() {
-    setQueueIndex((current) => current > 0 ? current - 1 : current);
+    if (queue.length <= 1) return;
+    playbackTimeRef.current = 0;
+    setAutoPlayTrack(true);
+    setInitialSeekTime(0);
+    setQueueIndex((current) => {
+      if (current < 0) return current;
+      if (playMode === "shuffle") {
+        const previous = shuffleHistoryRef.current.pop();
+        if (typeof previous === "number" && previous >= 0 && previous < queue.length && previous !== current) {
+          return previous;
+        }
+      }
+      return (current - 1 + queue.length) % queue.length;
+    });
   }
 
   function playNext() {
-    setQueueIndex((current) => current >= 0 && current < queue.length - 1 ? current + 1 : current);
+    if (queue.length <= 1) return;
+    playbackTimeRef.current = 0;
+    setAutoPlayTrack(true);
+    setInitialSeekTime(0);
+    setQueueIndex((current) => {
+      if (current < 0) return current;
+      if (playMode === "shuffle") {
+        shuffleHistoryRef.current = [...shuffleHistoryRef.current.slice(-49), current];
+        const target = nextShuffleIndex >= 0 && nextShuffleIndex < queue.length && nextShuffleIndex !== current
+          ? nextShuffleIndex
+          : pickRandomIndex(queue.length, current);
+        setNextShuffleIndex(pickRandomIndex(queue.length, target));
+        return target;
+      }
+      return (current + 1) % queue.length;
+    });
   }
 
   async function createPlaylist(name: string) {
@@ -967,12 +1099,17 @@ export function App() {
           currentTrackKey={nowPlaying?.key || ""}
           previousTrack={previousTrack}
           nextTrack={nextTrack}
+          playMode={playMode}
+          autoPlay={autoPlayTrack}
+          initialSeekTime={initialSeekTime}
           drawerOpen={drawerOpen}
           onDrawerOpenChange={setDrawerOpen}
           onPlay={playFromPlaylist}
+          onCyclePlayMode={cyclePlayMode}
+          onSavePlaybackTime={savePlaybackTime}
           onExitToRoom={exitToRoom}
-          canPrevious={queueIndex > 0}
-          canNext={queueIndex >= 0 && queueIndex < queue.length - 1}
+          canPrevious={canNavigateQueue}
+          canNext={canNavigateQueue}
           onPrevious={playPrevious}
           onNext={playNext}
           onEnded={playNext}
@@ -1065,6 +1202,51 @@ function createPreviewCookieStatuses(): CookieStatuses {
     bilibili: { path: "", exists: false, size: 0 },
     youtube: { path: "", exists: false, size: 0 }
   };
+}
+
+interface SavedPlaybackSession {
+  playMode: PlayMode;
+  queueSongIds: string[];
+  currentSongId: string;
+  currentTime: number;
+}
+
+const PLAYER_SESSION_STORAGE_KEY = "myusic.player.session";
+
+function readSavedPlaybackSession(): SavedPlaybackSession | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(PLAYER_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedPlaybackSession>;
+    const playMode: PlayMode = parsed.playMode === "single" || parsed.playMode === "shuffle" ? parsed.playMode : "loop";
+    const queueSongIds = Array.isArray(parsed.queueSongIds)
+      ? parsed.queueSongIds.filter((item): item is string => typeof item === "string" && item.length > 0)
+      : [];
+    const currentSongId = typeof parsed.currentSongId === "string" ? parsed.currentSongId : "";
+    const currentTime = typeof parsed.currentTime === "number" && Number.isFinite(parsed.currentTime) && parsed.currentTime > 0
+      ? parsed.currentTime
+      : 0;
+    return { playMode, queueSongIds, currentSongId, currentTime };
+  } catch {
+    return null;
+  }
+}
+
+function persistPlaybackSession(session: SavedPlaybackSession) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PLAYER_SESSION_STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // Storage can be unavailable in hardened browser contexts.
+  }
+}
+
+function pickRandomIndex(length: number, exclude: number) {
+  if (length <= 1) return 0;
+  let candidate = Math.floor(Math.random() * (length - 1));
+  if (candidate >= exclude) candidate += 1;
+  return candidate;
 }
 
 function navidromePlayerTrack(song: NavidromeSong): PlayerTrack {

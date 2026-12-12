@@ -89,6 +89,15 @@
     0 18px 34px rgba(0, 0, 0, .34);
 }
 
+.record.is-interactive {
+  cursor: pointer;
+}
+
+.record.is-interactive:focus-visible {
+  outline: 3px solid rgba(255, 226, 177, .85);
+  outline-offset: 4px;
+}
+
 .tonearm {
   /* Hidden pivot circle: move this to the turntable socket. */
   --tonearm-pivot-top: 13%;
@@ -291,19 +300,65 @@
   cursor: default;
 }
 
-.volume-console {
+.table-side-controls {
   position: absolute;
   top: 50%;
   right: auto;
   left: calc(100% + 20px);
   z-index: 4;
   --volume-unit: clamp(.82px, calc(var(--plinth-width) / 560), 1.08px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(16 * var(--volume-unit));
+  pointer-events: auto;
+  transform: translateY(-50%);
+}
+
+.volume-console {
+  position: relative;
   --volume-travel: calc(156 * var(--volume-unit));
   --volume-thumb-offset: calc(16 * var(--volume-unit));
   width: calc(58 * var(--volume-unit));
   height: calc(188 * var(--volume-unit));
   pointer-events: auto;
-  transform: translateY(-50%);
+}
+
+.play-mode-button {
+  width: calc(52 * var(--volume-unit));
+  height: calc(52 * var(--volume-unit));
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+  transition: filter 140ms ease, transform 120ms ease;
+  touch-action: manipulation;
+}
+
+.play-mode-button img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, .42));
+  pointer-events: none;
+  user-select: none;
+}
+
+.play-mode-button:hover,
+.play-mode-button:focus-visible {
+  filter: brightness(1.09);
+  transform: scale(1.06);
+}
+
+.play-mode-button:active {
+  transform: translateY(2px) scale(.96);
+}
+
+.play-mode-button:focus-visible {
+  outline: 3px solid rgba(255, 226, 177, .88);
+  outline-offset: 4px;
+  border-radius: 50%;
 }
 
 .volume-console-face {

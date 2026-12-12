@@ -55,7 +55,7 @@
     left: 76px;
   }
 
-  .volume-console {
+  .table-side-controls {
     top: 50%;
     left: calc(100% + 20px);
   }
@@ -158,7 +158,7 @@
     height: 58px;
   }
 
-  .volume-console {
+  .table-side-controls {
     top: 50%;
     left: calc(100% + 20px);
   }
@@ -184,7 +184,7 @@
   }
 
   .drawer-open .table-progress,
-  .drawer-open .volume-console,
+  .drawer-open .table-side-controls,
   .drawer-open .track-inscription {
     display: none;
   }
