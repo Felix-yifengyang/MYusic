@@ -293,13 +293,15 @@ export class AuthService {
     return session;
   }
 
-  async changePassword(token: string | undefined, currentPassword: string, nextPassword: string): Promise<void> {
+  async verifyCurrentPassword(token: string | undefined, currentPassword: string): Promise<AuthSession> {
     const session = token ? await this.authenticate(token) : undefined;
     if (!session) {
       throw new AuthError(401, "请先登录。");
     }
+    if (!currentPassword) {
+      throw new AuthError(400, "请输入当前密码。");
+    }
 
-    validatePassword(nextPassword);
     const result = await this.pool.query(
       `select password_hash from users where id = $1 limit 1`,
       [session.user.id]
@@ -308,6 +310,13 @@ export class AuthService {
     if (!(await verifyPassword(currentPassword, passwordHash))) {
       throw new AuthError(401, "当前密码不正确。");
     }
+
+    return session;
+  }
+
+  async changePassword(token: string | undefined, currentPassword: string, nextPassword: string): Promise<void> {
+    const session = await this.verifyCurrentPassword(token, currentPassword);
+    validatePassword(nextPassword);
 
     await this.pool.query(
       `update users set password_hash = $1, updated_at = now() where id = $2`,

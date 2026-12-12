@@ -1,29 +1,380 @@
-﻿.auth-page {
+﻿/* Close-up Pixel Art Wooden Door Login + Split Lever Handle Submit + 3D Push-In */
+.auth-door-scene {
+  --brass-hi: #f8de9d;
+  --pixel-font: "Fusion Pixel 12px Proportional SC", "Courier New", monospace;
+
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  overflow: hidden;
+  font-family: var(--pixel-font);
+  color: #f6e7ce;
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+
+.auth-door-scene.is-opening {
+  pointer-events: none;
+  animation: auth-walk-through 1080ms cubic-bezier(.32, .02, .18, 1) forwards;
+}
+
+/* Solid dark warm veil behind closed door (removed once opening reveals real RoomPage) */
+.auth-door-veil {
+  position: absolute;
+  inset: 0;
+  background: #140a05;
+}
+
+.auth-door-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  perspective: 1650px;
+  perspective-origin: 45% 50%;
+}
+
+/* Full-bleed close-up pixel art carved wooden door surface */
+.auth-door-leaf {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background-color: #3d1d0c;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  image-rendering: pixelated;
+  box-shadow:
+    inset 0 0 90px rgba(12, 5, 2, .45),
+    12px 0 40px rgba(0, 0, 0, .7);
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.auth-door-scene.is-opening .auth-door-leaf {
+  animation: auth-door-push-in 840ms cubic-bezier(.22, .68, .2, 1) 150ms forwards;
+}
+
+/* Engraved Vintage Brass Pixel Nameplate Image mounted on the upper cross-rail */
+.auth-plaque-wrap {
+  position: absolute;
+  top: 20%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: clamp(280px, 28vw, 410px);
+  filter: drop-shadow(0 8px 14px rgba(10, 4, 1, .62));
+  z-index: 3;
+}
+
+.auth-plaque-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Loading state centered inside the middle carved door panel */
+.auth-door-center {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
   display: grid;
   place-items: center;
-  min-height: 100vh;
-  padding: 20px;
+  width: min(400px, 56vw);
+  z-index: 3;
 }
 
-.auth-card {
+.auth-door-loading-text {
+  margin: 0;
+  color: #f0d7ac;
+  font-size: 18px;
+  letter-spacing: .12em;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, .75);
+}
+
+/* Form sits cleanly inside the center carved wooden door panel */
+.auth-door-form {
+  position: static;
+}
+
+.auth-door-inputs {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
   display: grid;
-  gap: 16px;
-  width: min(420px, 100%);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  padding: 24px;
+  gap: clamp(12px, 2vh, 20px);
+  width: min(440px, 48vw);
+  z-index: 3;
 }
 
-.auth-card p {
-  margin: 8px 0 0;
-  color: var(--muted);
+.auth-door-inputs.is-shaking {
+  animation: auth-lock-shake 320ms ease;
 }
 
+.auth-door-error {
+  padding: 9px 14px;
+  border-radius: 4px;
+  border: 2px solid rgba(232, 92, 82, .78);
+  background: rgba(54, 12, 9, .9);
+  color: #ffc5bd;
+  font-size: 15px;
+  line-height: 1.45;
+  text-shadow: 0 1px 0 #1f0604;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, .45);
+}
 
-@media (max-width: 760px) {
-  .auth-card .button {
-    width: 100%;
+.auth-door-field {
+  display: grid;
+  gap: 6px;
+}
+
+.auth-door-field span {
+  padding-left: 4px;
+  color: #f3dbb0;
+  font-size: clamp(16px, 1.3vw, 19px);
+  letter-spacing: .08em;
+  text-shadow:
+    0 2px 0 #261005,
+    0 3px 8px rgba(0, 0, 0, .55);
+}
+
+/* Pixel wood recessed input bar (no artificial glow) */
+.auth-wood-input {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-style: solid;
+  border-width: clamp(11px, 1.1vw, 15px) clamp(15px, 1.4vw, 20px);
+  border-image-source: url("../assets/images/cabinet/cabinet-search-bar.webp");
+  border-image-slice: 52 62 52 62 fill;
+  border-image-repeat: stretch;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 6px 10px rgba(10, 4, 1, .55));
+}
+
+.auth-wood-input input {
+  width: 100%;
+  min-width: 0;
+  min-height: clamp(26px, 3vh, 34px);
+  padding: 2px 8px;
+  border: 0;
+  background: transparent;
+  color: #f8e9ce;
+  font-family: var(--pixel-font);
+  font-size: clamp(16px, 1.35vw, 20px);
+  letter-spacing: .04em;
+  image-rendering: auto;
+}
+
+.auth-wood-input input::placeholder {
+  color: #8f6c4d;
+}
+
+.auth-wood-input input:focus {
+  outline: none;
+}
+
+.auth-wood-password input {
+  padding-right: 36px;
+}
+
+.auth-door-eye {
+  position: absolute;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #c89d68;
+  cursor: pointer;
+  padding: 0;
+  transition: color 120ms ease;
+}
+
+.auth-door-eye:hover:not(:disabled) {
+  color: var(--brass-hi);
+}
+
+/* Interactive Brass Door Handle: Backplate stays fixed, ONLY the lever pivots! */
+.auth-door-handle-btn {
+  position: absolute;
+  top: 52%;
+  right: 5.2%;
+  transform: translateY(-50%);
+  border: 0;
+  background: transparent;
+  padding: 4px;
+  cursor: pointer;
+  z-index: 5;
+}
+
+.auth-door-handle-btn:focus-visible {
+  outline: none;
+}
+
+.auth-door-handle-btn:disabled {
+  cursor: default;
+}
+
+.auth-door-handle-stack {
+  position: relative;
+  display: block;
+  width: clamp(96px, 8.8vw, 134px);
+}
+
+.auth-door-backplate,
+.auth-door-lever {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+  pointer-events: none;
+  user-select: none;
+}
+
+.auth-door-backplate {
+  filter: drop-shadow(-3px 8px 12px rgba(10, 4, 1, .7));
+}
+
+.auth-door-lever {
+  position: absolute;
+  inset: 0;
+  filter: drop-shadow(-2px 6px 8px rgba(10, 4, 1, .62));
+  transform-origin: 76.4% 43.6%;
+  transition: transform 160ms ease;
+}
+
+.auth-door-handle-btn:hover:not(:disabled) .auth-door-lever,
+.auth-door-handle-btn:focus-visible .auth-door-lever {
+  transform: rotate(-8deg);
+}
+
+.auth-door-handle-btn:active:not(:disabled) .auth-door-lever {
+  transform: rotate(-18deg);
+}
+
+.auth-door-handle-btn.is-jiggling .auth-door-lever {
+  animation: auth-lever-locked 340ms ease;
+}
+
+.auth-door-scene.is-opening .auth-door-lever {
+  animation: auth-lever-press 260ms ease-out forwards;
+}
+
+/* Keyframes */
+@keyframes auth-lever-press {
+  0% { transform: rotate(0deg); }
+  45% { transform: rotate(-24deg); }
+  100% { transform: rotate(-6deg); }
+}
+
+@keyframes auth-lever-locked {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-10deg); }
+  42% { transform: rotate(3deg); }
+  65% { transform: rotate(-8deg); }
+  85% { transform: rotate(2deg); }
+}
+
+@keyframes auth-door-push-in {
+  0% {
+    transform: rotateY(0deg);
+    filter: brightness(1);
+  }
+  100% {
+    transform: rotateY(76deg);
+    filter: brightness(.74);
+  }
+}
+
+@keyframes auth-walk-through {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  56% {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.16);
+    opacity: 0;
+  }
+}
+
+@keyframes auth-lock-shake {
+  0%, 100% { transform: translate(-50%, -50%) translateX(0); }
+  20% { transform: translate(-50%, -50%) translateX(-6px); }
+  45% { transform: translate(-50%, -50%) translateX(6px); }
+  70% { transform: translate(-50%, -50%) translateX(-4px); }
+  88% { transform: translate(-50%, -50%) translateX(3px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-door-scene.is-opening {
+    animation: auth-fade-out 240ms ease forwards;
+  }
+
+  .auth-door-scene.is-opening .auth-door-leaf,
+  .auth-door-scene.is-opening .auth-door-lever,
+  .auth-door-handle-btn.is-jiggling .auth-door-lever,
+  .auth-door-inputs.is-shaking {
+    animation: none;
+  }
+}
+
+@keyframes auth-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* Mobile / narrow screens */
+@media (max-width: 820px) {
+  .auth-door-leaf {
+    background-size: cover;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    padding: 24px 18px;
+  }
+
+  .auth-plaque-wrap,
+  .auth-door-center,
+  .auth-door-inputs,
+  .auth-door-handle-btn {
+    position: relative;
+    top: auto;
+    right: auto;
+    left: auto;
+    transform: none;
+  }
+
+  .auth-plaque-wrap {
+    width: min(340px, 88vw);
+  }
+
+  .auth-door-inputs {
+    width: min(380px, 88vw);
+  }
+
+  .auth-door-handle-stack {
+    width: 104px;
+  }
+
+  @keyframes auth-lock-shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-6px); }
+    45% { transform: translateX(6px); }
+    70% { transform: translateX(-4px); }
+    88% { transform: translateX(3px); }
   }
 }

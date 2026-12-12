@@ -39,10 +39,6 @@ export interface SettingsPanelProps {
   settingsMessage: string;
   cookieMessage: string;
   cookieSavingSite: CookieSite | "";
-  currentPassword: string;
-  newPassword: string;
-  passwordMessage: string;
-  passwordSaving: boolean;
   newUserUsername: string;
   newUserPassword: string;
   newUserRole: UserAccount["role"];
@@ -56,9 +52,8 @@ export interface SettingsPanelProps {
   onSettingsSubmit: (event: FormEvent) => void;
   onSaveSiteCookie: (site: CookieSite, content: string) => Promise<boolean>;
   onClearSiteCookie: (site: CookieSite) => void;
-  onCurrentPasswordChange: (value: string) => void;
-  onNewPasswordChange: (value: string) => void;
-  onPasswordSubmit: (event: FormEvent) => Promise<boolean>;
+  onVerifyPassword: (currentPassword: string) => Promise<void>;
+  onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   onLogout: () => void;
   onNewUserUsernameChange: (value: string) => void;
   onNewUserPasswordChange: (value: string) => void;
@@ -80,10 +75,6 @@ export function SettingsPanel(props: SettingsPanelProps) {
     settingsMessage,
     cookieMessage,
     cookieSavingSite,
-    currentPassword,
-    newPassword,
-    passwordMessage,
-    passwordSaving,
     newUserUsername,
     newUserPassword,
     newUserRole,
@@ -97,9 +88,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
     onSettingsSubmit,
     onSaveSiteCookie,
     onClearSiteCookie,
-    onCurrentPasswordChange,
-    onNewPasswordChange,
-    onPasswordSubmit,
+    onVerifyPassword,
+    onChangePassword,
     onLogout,
     onNewUserUsernameChange,
     onNewUserPasswordChange,
@@ -172,13 +162,9 @@ export function SettingsPanel(props: SettingsPanelProps) {
           <section className="console-section">
             <SectionTitle icon={iconAccount} title="账号" subtitle={accountSummary} />
             <AccountSecurity
-              currentPassword={currentPassword}
-              newPassword={newPassword}
-              message={passwordMessage}
-              saving={passwordSaving}
-              onCurrentPasswordChange={onCurrentPasswordChange}
-              onNewPasswordChange={onNewPasswordChange}
-              onSubmit={onPasswordSubmit}
+              key={authStatus.user?.id || "guest"}
+              onVerifyPassword={onVerifyPassword}
+              onChangePassword={onChangePassword}
               onLogout={onLogout}
             />
           </section>
@@ -233,13 +219,9 @@ export function SettingsPanel(props: SettingsPanelProps) {
         <section className="console-section">
           <SectionTitle icon={iconAccount} title="账号" subtitle={accountSummary} />
           <AccountSecurity
-            currentPassword={currentPassword}
-            newPassword={newPassword}
-            message={passwordMessage}
-            saving={passwordSaving}
-            onCurrentPasswordChange={onCurrentPasswordChange}
-            onNewPasswordChange={onNewPasswordChange}
-            onSubmit={onPasswordSubmit}
+            key={authStatus.user?.id || "guest"}
+            onVerifyPassword={onVerifyPassword}
+            onChangePassword={onChangePassword}
             onLogout={onLogout}
           />
         </section>
@@ -535,62 +517,145 @@ function SystemSettingsForm({
 }
 
 function AccountSecurity({
-  currentPassword,
-  newPassword,
-  message,
-  saving,
-  onCurrentPasswordChange,
-  onNewPasswordChange,
-  onSubmit,
+  onVerifyPassword,
+  onChangePassword,
   onLogout
 }: {
-  currentPassword: string;
-  newPassword: string;
-  message: string;
-  saving: boolean;
-  onCurrentPasswordChange: (value: string) => void;
-  onNewPasswordChange: (value: string) => void;
-  onSubmit: (event: FormEvent) => Promise<boolean>;
+  onVerifyPassword: (currentPassword: string) => Promise<void>;
+  onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   onLogout: () => void;
 }) {
-  const [editingPassword, setEditingPassword] = useState(false);
+  const [step, setStep] = useState<"idle" | "verify" | "reset">("idle");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  async function handleSubmit(event: FormEvent) {
-    const ok = await onSubmit(event);
-    if (ok) setEditingPassword(false);
+  function openFlow() {
+    setStep("verify");
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setMessage("");
   }
 
-  function closeEditor() {
-    setEditingPassword(false);
-    onCurrentPasswordChange("");
-    onNewPasswordChange("");
+  function closeFlow() {
+    setStep("idle");
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setMessage("");
+  }
+
+  async function handleVerify(event: FormEvent) {
+    event.preventDefault();
+    if (!currentPassword) {
+      setMessage("请输入当前密码。");
+      return;
+    }
+
+    setBusy(true);
+    setMessage("");
+    try {
+      await onVerifyPassword(currentPassword);
+      setStep("reset");
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSave(event: FormEvent) {
+    event.preventDefault();
+    if (newPassword.length < 8) {
+      setMessage("密码至少需要 8 位。");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setMessage("两次输入的密码不一致。");
+      return;
+    }
+
+    setBusy(true);
+    setMessage("");
+    try {
+      await onChangePassword(currentPassword, newPassword);
+      setStep("idle");
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setMessage("密码已更新。");
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
     <div className="console-form">
       <div className="console-actions">
-        <Button variant="secondary" type="button" onClick={() => (editingPassword ? closeEditor() : setEditingPassword(true))}>
-          {editingPassword ? "取消修改" : "修改密码"}
+        <Button variant="secondary" type="button" onClick={() => (step === "idle" ? openFlow() : closeFlow())}>
+          {step === "idle" ? "修改密码" : "取消修改"}
         </Button>
         <Button variant="danger" type="button" onClick={onLogout}>退出登录</Button>
       </div>
-      {editingPassword && (
-        <form className="console-fold-body" onSubmit={(event) => void handleSubmit(event)}>
-          <div className="console-grid-2">
+
+      {step === "verify" && (
+        <form className="console-fold-body" onSubmit={(event) => void handleVerify(event)}>
+          <div className="console-password-verify">
             <label className="console-field">
               <span>当前密码</span>
-              <input aria-label="当前密码" type="password" value={currentPassword} onChange={(e) => onCurrentPasswordChange(e.target.value)} autoComplete="current-password" />
+              <input
+                aria-label="当前密码"
+                type="password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                autoComplete="current-password"
+                placeholder="输入当前密码以验证身份"
+                autoFocus
+              />
             </label>
-            <label className="console-field">
-              <span>新密码</span>
-              <input aria-label="新密码" type="password" value={newPassword} onChange={(e) => onNewPasswordChange(e.target.value)} autoComplete="new-password" />
-            </label>
-          </div>
-          <div className="console-actions">
-            <Button type="submit" disabled={saving}>{saving ? "保存中…" : "保存密码"}</Button>
+            <Button type="submit" disabled={busy}>{busy ? "验证中…" : "下一步"}</Button>
           </div>
         </form>
       )}
+
+      {step === "reset" && (
+        <form className="console-fold-body" onSubmit={(event) => void handleSave(event)}>
+          <div className="console-grid-2">
+            <label className="console-field">
+              <span>新密码</span>
+              <input
+                aria-label="新密码"
+                type="password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                autoComplete="new-password"
+                placeholder="至少 8 位"
+                autoFocus
+              />
+            </label>
+            <label className="console-field">
+              <span>验证密码</span>
+              <input
+                aria-label="验证密码"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                autoComplete="new-password"
+                placeholder="再次输入新密码"
+              />
+            </label>
+          </div>
+          <div className="console-actions">
+            <Button type="submit" disabled={busy}>{busy ? "保存中…" : "保存密码"}</Button>
+          </div>
+        </form>
+      )}
+
       {message && <div className="console-msg">{message}</div>}
     </div>
   );

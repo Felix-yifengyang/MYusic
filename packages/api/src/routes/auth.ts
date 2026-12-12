@@ -31,6 +31,15 @@ export function registerAuthRoutes(app: FastifyInstance, auth: AuthService | und
     return handleAuthResult(reply, auth, () => auth.login(String(request.body?.username || ""), String(request.body?.password || "")));
   });
 
+  app.post<{ Body: { currentPassword?: string } }>("/api/auth/password/verify", async (request) => {
+    if (!auth) return { ok: true };
+    await auth.verifyCurrentPassword(
+      readSessionToken(request, auth),
+      String(request.body?.currentPassword || "")
+    );
+    return { ok: true };
+  });
+
   app.patch<{ Body: { currentPassword?: string; newPassword?: string } }>("/api/auth/password", async (request) => {
     if (!auth) return { ok: true };
     await auth.changePassword(

@@ -71,6 +71,10 @@ export async function logout() {
   return postJson<{ ok: boolean }>("/api/auth/logout");
 }
 
+export async function verifyCurrentPassword(currentPassword: string) {
+  return postJson<{ ok: boolean }>("/api/auth/password/verify", { currentPassword });
+}
+
 export async function changePassword(currentPassword: string, newPassword: string) {
   return requestJson<{ ok: boolean }>("/api/auth/password", {
     method: "PATCH",
