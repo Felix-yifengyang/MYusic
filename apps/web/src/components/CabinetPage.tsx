@@ -19,6 +19,21 @@ const paginationNext = new URL(
   import.meta.url,
 ).href;
 
+const searchButtonIcon = new URL(
+  "../assets/images/cabinet/cabinet-search-btn.webp",
+  import.meta.url,
+).href;
+
+const sortRecentIcon = new URL(
+  "../assets/images/cabinet/cabinet-sort-recent.webp",
+  import.meta.url,
+).href;
+
+const sortTitleIcon = new URL(
+  "../assets/images/cabinet/cabinet-sort-title.webp",
+  import.meta.url,
+).href;
+
 const SONGS_PER_CELL = 4;
 const CELLS_PER_PAGE = 10;
 const SONGS_PER_PAGE = SONGS_PER_CELL * CELLS_PER_PAGE;
@@ -49,8 +64,10 @@ export function CabinetPage({
   onExitToRoom
 }: CabinetPageProps) {
   const [pageIndex, setPageIndex] = useState(0);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<"recent" | "title">("recent");
+  const isSearchExpanded = searchOpen || Boolean(searchQuery);
   const [recordMenu, setRecordMenu] = useState<{ song: NavidromeSong; x: number; y: number } | null>(null);
   const [modalSong, setModalSong] = useState<NavidromeSong | null>(null);
   const [pickedIds, setPickedIds] = useState<string[]>([]);
@@ -97,9 +114,10 @@ export function CabinetPage({
         return;
       }
 
-      if (event.key === "Escape" && searchQuery) {
+      if (event.key === "Escape" && (searchOpen || searchQuery)) {
         event.preventDefault();
         setSearchQuery("");
+        setSearchOpen(false);
         searchInputRef.current?.blur();
         return;
       }
@@ -113,7 +131,8 @@ export function CabinetPage({
 
       if (event.key === "/" && !modalSong) {
         event.preventDefault();
-        searchInputRef.current?.focus();
+        setSearchOpen(true);
+        queueMicrotask(() => searchInputRef.current?.focus());
         return;
       }
 
@@ -129,7 +148,7 @@ export function CabinetPage({
 
     window.addEventListener("keydown", handleKeyboard);
     return () => window.removeEventListener("keydown", handleKeyboard);
-  }, [active, hasNextPage, hasPreviousPage, modalSong, onExitToRoom, pageCount, recordMenu, searchQuery]);
+  }, [active, hasNextPage, hasPreviousPage, modalSong, onExitToRoom, pageCount, recordMenu, searchOpen, searchQuery]);
 
   useEffect(() => {
     if (!recordMenu) return;
@@ -235,25 +254,6 @@ export function CabinetPage({
         aria-label="返回房间"
         onClick={onExitToRoom}
       />
-      <div className="cabinet-toolbar" role="search">
-        <input
-          ref={searchInputRef}
-          className="cabinet-search-input"
-          type="search"
-          aria-label="搜索唱片"
-          placeholder="找歌…"
-          value={searchQuery}
-          onChange={(event) => setSearchQuery(event.target.value)}
-        />
-        <button
-          className="cabinet-sort-toggle"
-          type="button"
-          aria-label={`切换排序，当前：${sortBy === "recent" ? "最近加入" : "按歌名"}`}
-          onClick={() => setSortBy((current) => current === "recent" ? "title" : "recent")}
-        >
-          {sortBy === "recent" ? "最近加入" : "按歌名"}
-        </button>
-      </div>
       {searchQuery.trim() && !visibleSongs.length ? (
         <div className="cabinet-empty-search">没找到“{searchQuery.trim()}”</div>
       ) : null}
@@ -288,6 +288,58 @@ export function CabinetPage({
             aria-hidden="true"
             draggable={false}
           />
+          <div className="cabinet-toolbar" role="search">
+            {isSearchExpanded ? (
+              <div className="cabinet-search-tray">
+                <input
+                  ref={searchInputRef}
+                  className="cabinet-search-input"
+                  type="search"
+                  aria-label="搜索唱片"
+                  placeholder="找歌…"
+                  value={searchQuery}
+                  onChange={(event) => setSearchQuery(event.target.value)}
+                  onBlur={() => {
+                    if (!searchQuery.trim()) setSearchOpen(false);
+                  }}
+                />
+                <button
+                  className="cabinet-search-close"
+                  type="button"
+                  aria-label="关闭搜索"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    setSearchQuery("");
+                    setSearchOpen(false);
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            ) : (
+              <button
+                className="cabinet-wood-button"
+                type="button"
+                aria-label="搜索"
+                title="搜索"
+                onClick={() => {
+                  setSearchOpen(true);
+                  queueMicrotask(() => searchInputRef.current?.focus());
+                }}
+              >
+                <img src={searchButtonIcon} alt="" aria-hidden="true" draggable={false} />
+              </button>
+            )}
+            <button
+              className="cabinet-wood-button"
+              type="button"
+              aria-label={sortBy === "recent" ? "最近加入" : "按歌名"}
+              title={sortBy === "recent" ? "最近加入" : "按歌名"}
+              onClick={() => setSortBy((current) => current === "recent" ? "title" : "recent")}
+            >
+              <img src={sortBy === "recent" ? sortRecentIcon : sortTitleIcon} alt="" aria-hidden="true" draggable={false} />
+            </button>
+          </div>
           <div className="cabinet-cell-grid" aria-label="音乐库">
             {cabinetCells.map((cellSongs, cellIndex) => (
               <div className="cabinet-cell" key={cellIndex}>
