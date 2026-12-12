@@ -6,8 +6,10 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { DownloadJob, IngestionRecord } from "@myusic/shared";
 import { createAudioDownloadArgs, createMetadataArgs, decodeProcessOutput } from "@myusic/downloader";
 import type { ApiConfig } from "../config";
+import { getUserCookiesConfig } from "../cookies";
 import { upsertIngestion } from "../ingestion-store";
 import { trimJobs } from "../job-store";
+import { getUserAudioFormat } from "../settings";
 
 export interface StartDownloadOptions {
   userId?: string;
@@ -44,10 +46,10 @@ export function startDownload(
 
   const { args, notes } = createAudioDownloadArgs(url, {
     musicDir,
-    audioFormat: config.audioFormat,
+    audioFormat: getUserAudioFormat(config, options.userId),
     audioQuality: config.audioQuality,
     ffmpegPath: config.ffmpegPath,
-    cookies: config.cookies
+    cookies: getUserCookiesConfig(config, options.userId)
   });
 
   if (notes.length) {
@@ -107,7 +109,7 @@ export function startDownload(
 }
 
 export async function findDuplicateIngestion(config: ApiConfig, ingestions: IngestionRecord[], url: string, userId?: string) {
-  const metadata = await fetchSourceMetadata(config, url);
+  const metadata = await fetchSourceMetadata(config, url, userId);
   const sourceSite = stringField(metadata.extractor_key) || stringField(metadata.extractor);
   const sourceId = stringField(metadata.id);
 
@@ -192,8 +194,8 @@ function sanitizePathSegment(value: string) {
   return value.replace(/[^a-zA-Z0-9_-]/g, "_");
 }
 
-async function fetchSourceMetadata(config: ApiConfig, url: string): Promise<Record<string, unknown>> {
-  const { args } = createMetadataArgs(url, { cookies: config.cookies });
+async function fetchSourceMetadata(config: ApiConfig, url: string, userId?: string): Promise<Record<string, unknown>> {
+  const { args } = createMetadataArgs(url, { cookies: getUserCookiesConfig(config, userId) });
   const child = spawn(config.ytdlpPath, args, {
     windowsHide: true,
     shell: false

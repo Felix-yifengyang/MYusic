@@ -2,8 +2,10 @@ import type {
   AppSettings,
   AuthLoginResult,
   AuthStatus,
-  BilibiliCookieSaveResult,
   CookieFileStatus,
+  CookieSaveResult,
+  CookieSite,
+  CookieStatuses,
   DiagnosticsReport,
   DownloadJob,
   IngestionRecord,
@@ -181,23 +183,23 @@ export async function rematchIngestion(id: string) {
   return postJson<RematchIngestionResult>("/api/ingestions/rematch", { id });
 }
 
-export async function saveSettings(settings: AppSettings) {
+export async function saveSettings(settings: Partial<AppSettings>) {
   return requestJson<SaveSettingsResult>("/api/settings", {
     method: "PATCH",
     body: settings
   });
 }
 
-export async function saveBilibiliCookie(content: string) {
-  return postJson<BilibiliCookieSaveResult>("/api/cookies/bilibili", { content });
+export async function getCookieStatuses() {
+  return getJson<CookieStatuses>("/api/cookies");
 }
 
-export async function getBilibiliCookieStatus() {
-  return getJson<CookieFileStatus>("/api/cookies/bilibili");
+export async function saveSiteCookie(site: CookieSite, content: string) {
+  return postJson<CookieSaveResult>(`/api/cookies/${encodeURIComponent(site)}`, { content });
 }
 
-export async function clearBilibiliCookie() {
-  return requestJson<CookieFileStatus>("/api/cookies/bilibili", { method: "DELETE" });
+export async function clearSiteCookie(site: CookieSite) {
+  return requestJson<CookieFileStatus>(`/api/cookies/${encodeURIComponent(site)}`, { method: "DELETE" });
 }
 
 async function getJson<T>(url: string) {

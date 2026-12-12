@@ -14,6 +14,7 @@ export interface ApiConfig {
   ffmpegPath: string;
   cookies: {
     bilibili?: string;
+    youtube?: string;
   };
   navidrome: {
     baseUrl?: string;
@@ -62,7 +63,8 @@ export function loadApiConfig(configPath: string): ApiConfig {
     ffmpegPath: process.env.MYUSIC_FFMPEG_PATH || parsed.ffmpegPath || "",
     cookies: {
       ...parsed.cookies,
-      bilibili: process.env.MYUSIC_BILIBILI_COOKIES || parsed.cookies?.bilibili
+      bilibili: process.env.MYUSIC_BILIBILI_COOKIES || parsed.cookies?.bilibili,
+      youtube: process.env.MYUSIC_YOUTUBE_COOKIES || parsed.cookies?.youtube
     },
     navidrome: {
       ...parsed.navidrome,

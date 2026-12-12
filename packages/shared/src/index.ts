@@ -56,20 +56,20 @@ export interface DownloadJob {
   librarySync?: LibrarySyncState;
 }
 
+export type CookieSite = "bilibili" | "youtube";
+
 export interface RuntimeStatus {
   ok: boolean;
   collectorUrl: string;
   navidromeUrl: string;
   musicDir: string;
   audioFormat: string;
-  cookies: {
-    bilibili: {
-      path: string;
-      exists: boolean;
-      size?: number;
-      updatedAt?: string;
-    };
-  };
+  cookies: Record<CookieSite, {
+    path: string;
+    exists: boolean;
+    size?: number;
+    updatedAt?: string;
+  }>;
   tools: {
     ytdlpPath: string;
     ffmpegPath: string;
@@ -133,12 +133,14 @@ export interface SettingsSaveResult {
   restartReasons: string[];
 }
 
-export interface BilibiliCookieSaveResult {
+export interface CookieSaveResult {
   path: string;
   size: number;
   updatedAt?: string;
   settings: AppSettings;
 }
+
+export type BilibiliCookieSaveResult = CookieSaveResult;
 
 export interface CookieFileStatus {
   path: string;
@@ -146,6 +148,8 @@ export interface CookieFileStatus {
   size: number;
   updatedAt?: string;
 }
+
+export type CookieStatuses = Record<CookieSite, CookieFileStatus>;
 
 export type DiagnosticLevel = "ok" | "warning" | "error";
 

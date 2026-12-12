@@ -1,8 +1,16 @@
 import { useState } from "react";
-import type { FormEvent } from "react";
-import type { AppSettings, AuthStatus, CookieFileStatus, DiagnosticsReport, RuntimeStatus, UserAccount } from "@myusic/shared";
-import { DiagnosticsList, Fact } from "./StatusPanel";
-import { Button, Disclosure, EmptyState, Field, Panel } from "./ui";
+import type { FormEvent, ReactNode } from "react";
+import type {
+  AppSettings,
+  AuthStatus,
+  CookieSite,
+  CookieStatuses,
+  DiagnosticsReport,
+  RuntimeStatus,
+  UserAccount
+} from "@myusic/shared";
+import { DiagnosticsList } from "./StatusPanel";
+import { Button } from "./ui";
 
 const iconCookie = new URL("../assets/images/computer/icon-cookie.webp", import.meta.url).href;
 const iconMobile = new URL("../assets/images/computer/icon-mobile.webp", import.meta.url).href;
@@ -11,26 +19,27 @@ const iconAccount = new URL("../assets/images/computer/icon-account.webp", impor
 const iconSystem = new URL("../assets/images/computer/icon-system.webp", import.meta.url).href;
 const iconCopy = new URL("../assets/images/computer/icon-copy.webp", import.meta.url).href;
 
-type SettingsTab = "common" | "account" | "system";
-
 const AUDIO_PRESETS = [
-  { format: "mp3", label: "标准（MP3）" },
-  { format: "m4a", label: "高音质（M4A）" },
-  { format: "flac", label: "无损（FLAC）" }
+  { format: "mp3", label: "标准 MP3" },
+  { format: "m4a", label: "高音质 M4A" },
+  { format: "flac", label: "无损 FLAC" }
 ] as const;
+
+const COOKIE_SITES: Array<{ id: CookieSite; label: string; hint: string }> = [
+  { id: "bilibili", label: "BiliBili", hint: "遇到风控或高音质限制时配置" },
+  { id: "youtube", label: "YouTube", hint: "遇到登录验证或机器人拦截时配置" }
+];
 
 export interface SettingsPanelProps {
   settings: AppSettings | null;
   status: RuntimeStatus | null;
   authStatus: AuthStatus | null;
-  isAdmin: boolean;
   users: UserAccount[];
-  cookieStatus: CookieFileStatus | null;
+  cookieStatuses: CookieStatuses | null;
   diagnostics: DiagnosticsReport | null;
   settingsMessage: string;
-  bilibiliCookieText: string;
-  bilibiliCookieMessage: string;
-  bilibiliCookieSaving: boolean;
+  cookieMessage: string;
+  cookieSavingSite: CookieSite | "";
   currentPassword: string;
   newPassword: string;
   passwordMessage: string;
@@ -43,12 +52,11 @@ export interface SettingsPanelProps {
   navidromeUsernames: Record<string, string>;
   navidromePasswords: Record<string, string>;
   syncingNavidromeUserId: string;
+  onAudioFormatSelect: (format: string) => void;
   onSettingsChange: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
   onSettingsSubmit: (event: FormEvent) => void;
-  onCookieContentChange: (value: string) => void;
-  onCookieFileLoad: (file: File | undefined) => void;
-  onCookieSubmit: (event: FormEvent) => void;
-  onCookieClear: () => void;
+  onSaveSiteCookie: (site: CookieSite, content: string) => Promise<boolean>;
+  onClearSiteCookie: (site: CookieSite) => void;
   onCurrentPasswordChange: (value: string) => void;
   onNewPasswordChange: (value: string) => void;
   onPasswordSubmit: (event: FormEvent) => void;
@@ -68,14 +76,12 @@ export function SettingsPanel(props: SettingsPanelProps) {
     settings,
     status,
     authStatus,
-    isAdmin,
     users,
-    cookieStatus,
+    cookieStatuses,
     diagnostics,
     settingsMessage,
-    bilibiliCookieText,
-    bilibiliCookieMessage,
-    bilibiliCookieSaving,
+    cookieMessage,
+    cookieSavingSite,
     currentPassword,
     newPassword,
     passwordMessage,
@@ -88,12 +94,11 @@ export function SettingsPanel(props: SettingsPanelProps) {
     navidromeUsernames,
     navidromePasswords,
     syncingNavidromeUserId,
+    onAudioFormatSelect,
     onSettingsChange,
     onSettingsSubmit,
-    onCookieContentChange,
-    onCookieFileLoad,
-    onCookieSubmit,
-    onCookieClear,
+    onSaveSiteCookie,
+    onClearSiteCookie,
     onCurrentPasswordChange,
     onNewPasswordChange,
     onPasswordSubmit,
@@ -107,74 +112,64 @@ export function SettingsPanel(props: SettingsPanelProps) {
     onNavidromePasswordChange,
     onSyncUserNavidrome
   } = props;
-  const [tab, setTab] = useState<SettingsTab>(isAdmin ? "common" : "account");
-  const activeTab: SettingsTab = isAdmin ? tab : "account";
   const issueCount = diagnostics?.checks.filter((check) => check.level !== "ok").length ?? 0;
+  const isMultiUserAdmin = Boolean(authStatus?.enabled && authStatus.user?.role === "admin");
+  const audioFormat = settings?.audioFormat || status?.audioFormat || "";
 
-  return (
-    <section className="settings-page">
-      {isAdmin && (
-        <nav className="settings-tabs" aria-label="设置分组">
-          <button
-            className={activeTab === "common" ? "active" : ""}
-            type="button"
-            onClick={() => setTab("common")}
-          >
-            常用
-          </button>
-          <button
-            className={activeTab === "account" ? "active" : ""}
-            type="button"
-            onClick={() => setTab("account")}
-          >
-            账号
-          </button>
-          <button
-            className={activeTab === "system" ? "active" : ""}
-            type="button"
-            onClick={() => setTab("system")}
-          >
-            系统
-            {issueCount > 0 ? <span className="settings-tab-badge">{issueCount}</span> : null}
-          </button>
-        </nav>
-      )}
+  if (isMultiUserAdmin) {
+    return (
+      <section className="console-view">
+        <UserManagementSection
+          users={users}
+          username={newUserUsername}
+          password={newUserPassword}
+          role={newUserRole}
+          message={userMessage}
+          saving={userSaving}
+          navidromeUsernames={navidromeUsernames}
+          navidromePasswords={navidromePasswords}
+          syncingNavidromeUserId={syncingNavidromeUserId}
+          onUsernameChange={onNewUserUsernameChange}
+          onPasswordChange={onNewUserPasswordChange}
+          onRoleChange={onNewUserRoleChange}
+          onSubmit={onCreateUser}
+          onNavidromeUsernameChange={onNavidromeUsernameChange}
+          onNavidromePasswordChange={onNavidromePasswordChange}
+          onSyncUserNavidrome={onSyncUserNavidrome}
+        />
 
-      {activeTab === "common" && isAdmin && (
-        <>
-          <Panel title="B 站下载凭证" description="下载需要登录的 B 站视频时使用。" icon={iconCookie}>
-            <BilibiliCookieManager
-              status={cookieStatus}
-              content={bilibiliCookieText}
-              message={bilibiliCookieMessage}
-              saving={bilibiliCookieSaving}
-              onContentChange={onCookieContentChange}
-              onFileLoad={onCookieFileLoad}
-              onSubmit={onCookieSubmit}
-              onClear={onCookieClear}
+        <section className="console-section">
+          <SectionTitle icon={iconSystem} title="服务与目录" />
+          {settings ? (
+            <SystemSettingsForm
+              settings={settings}
+              message={settingsMessage}
+              onChange={onSettingsChange}
+              onSubmit={onSettingsSubmit}
             />
-          </Panel>
+          ) : <div className="console-empty">正在读取…</div>}
+        </section>
 
-          <Panel title="手机听歌" description="在手机音乐 App（如 Amperfy / Subsonic 客户端）里填入下面地址。" icon={iconMobile}>
-            {status ? <MobileConnect status={status} /> : <EmptyState>正在读取连接地址</EmptyState>}
-          </Panel>
+        <section className="console-section">
+          <SectionTitle
+            icon={iconSystem}
+            title="环境诊断"
+            meta={issueCount > 0 ? `${issueCount} 项异常` : "运行正常"}
+            tone={issueCount > 0 ? "warn" : "ok"}
+          />
+          {diagnostics ? (
+            <details className="console-fold" open={issueCount > 0}>
+              <summary>{issueCount > 0 ? "展开异常项" : "查看检查明细"}</summary>
+              <div className="console-fold-body">
+                <DiagnosticsList diagnostics={diagnostics} compact />
+              </div>
+            </details>
+          ) : <div className="console-empty">正在检查…</div>}
+        </section>
 
-          <Panel title="下载音质" description="新下载歌曲默认保存的音频格式。" icon={iconQuality}>
-            {settings ? (
-              <AudioQualityForm
-                settings={settings}
-                message={settingsMessage}
-                onChange={onSettingsChange}
-                onSubmit={onSettingsSubmit}
-              />
-            ) : <EmptyState>正在读取设置</EmptyState>}
-          </Panel>
-        </>
-      )}
-
-      {activeTab === "account" && (
-        <>
-          <Panel title="我的账号" description="修改密码或退出当前登录。" icon={iconAccount}>
+        {authStatus && (
+          <section className="console-section">
+            <SectionTitle icon={iconAccount} title="账号" />
             <AccountSecurity
               authStatus={authStatus}
               currentPassword={currentPassword}
@@ -187,98 +182,330 @@ export function SettingsPanel(props: SettingsPanelProps) {
               onLogout={onLogout}
               onLogoutAllDevices={onLogoutAllDevices}
             />
-          </Panel>
+          </section>
+        )}
+      </section>
+    );
+  }
 
-          {isAdmin && authStatus?.enabled && authStatus.user?.role === "admin" && (
-            <Panel title="成员账号" description="为朋友创建独立账号，并按需开通手机听歌。" icon={iconAccount}>
-              <UserManagement
-                users={users}
-                username={newUserUsername}
-                password={newUserPassword}
-                role={newUserRole}
-                message={userMessage}
-                saving={userSaving}
-                navidromeUsernames={navidromeUsernames}
-                navidromePasswords={navidromePasswords}
-                syncingNavidromeUserId={syncingNavidromeUserId}
-                onUsernameChange={onNewUserUsernameChange}
-                onPasswordChange={onNewUserPasswordChange}
-                onRoleChange={onNewUserRoleChange}
-                onSubmit={onCreateUser}
-                onNavidromeUsernameChange={onNavidromeUsernameChange}
-                onNavidromePasswordChange={onNavidromePasswordChange}
-                onSyncUserNavidrome={onSyncUserNavidrome}
-              />
-            </Panel>
-          )}
-        </>
+  return (
+    <section className="console-view">
+      <section className="console-section">
+        <SectionTitle icon={iconQuality} title="下载音质" />
+        {audioFormat ? (
+          <AudioQualitySelector format={audioFormat} onSelect={onAudioFormatSelect} />
+        ) : <div className="console-empty">正在读取…</div>}
+      </section>
+
+      <section className="console-section">
+        <SectionTitle icon={iconCookie} title="下载凭证" />
+        <SiteCookiesManager
+          statuses={cookieStatuses}
+          fallbackCookies={status?.cookies}
+          message={cookieMessage}
+          savingSite={cookieSavingSite}
+          onSave={onSaveSiteCookie}
+          onClear={onClearSiteCookie}
+        />
+      </section>
+
+      <section className="console-section">
+        <SectionTitle icon={iconMobile} title="服务器地址" />
+        {status ? (
+          <ServerAddressConnect status={status} />
+        ) : <div className="console-empty">正在读取…</div>}
+      </section>
+
+      {authStatus?.enabled && (
+        <section className="console-section">
+          <SectionTitle icon={iconAccount} title="账号" />
+          <AccountSecurity
+            authStatus={authStatus}
+            currentPassword={currentPassword}
+            newPassword={newPassword}
+            message={passwordMessage}
+            saving={passwordSaving}
+            onCurrentPasswordChange={onCurrentPasswordChange}
+            onNewPasswordChange={onNewPasswordChange}
+            onSubmit={onPasswordSubmit}
+            onLogout={onLogout}
+            onLogoutAllDevices={onLogoutAllDevices}
+          />
+        </section>
       )}
 
-      {activeTab === "system" && isAdmin && (
-        <>
-          <Panel title="服务与目录" description="音乐存放目录、Navidrome 连接与下载工具路径。" icon={iconSystem} wide>
-            {settings ? (
-              <SystemSettingsForm
-                settings={settings}
-                message={settingsMessage}
-                onChange={onSettingsChange}
-                onSubmit={onSettingsSubmit}
-              />
-            ) : <EmptyState>正在读取设置</EmptyState>}
-          </Panel>
+      {!authStatus?.enabled && (
+        <details className="console-system-fold" open={issueCount > 0}>
+          <summary>
+            <span>系统与诊断</span>
+            <span className={`console-pill ${issueCount > 0 ? "warn" : "ok"}`}>
+              {issueCount > 0 ? `${issueCount} 项异常` : "运行正常"}
+            </span>
+          </summary>
+          <div className="console-system-fold-body">
+            <section className="console-section">
+              <SectionTitle icon={iconSystem} title="服务与目录" />
+              {settings ? (
+                <SystemSettingsForm
+                  settings={settings}
+                  message={settingsMessage}
+                  onChange={onSettingsChange}
+                  onSubmit={onSettingsSubmit}
+                />
+              ) : <div className="console-empty">正在读取…</div>}
+            </section>
 
-          <Panel title="环境诊断" description={issueCount > 0 ? `发现 ${issueCount} 项需要注意` : "当前各项服务运行正常"} icon={iconSystem} wide>
-            {diagnostics ? (
-              <Disclosure
-                title={issueCount > 0 ? `查看 ${issueCount} 项异常详情` : "查看完整检查项"}
-                description="检查下载工具、凭证与音乐库连接状态。"
-                defaultOpen={issueCount > 0}
-              >
+            <section className="console-section">
+              <SectionTitle icon={iconSystem} title="环境诊断" />
+              {diagnostics ? (
                 <DiagnosticsList diagnostics={diagnostics} compact />
-              </Disclosure>
-            ) : <EmptyState>正在检查环境</EmptyState>}
-          </Panel>
-        </>
+              ) : <div className="console-empty">正在检查…</div>}
+            </section>
+          </div>
+        </details>
       )}
     </section>
   );
 }
 
-function AudioQualityForm({
-  settings,
-  message,
-  onChange,
-  onSubmit
+function SectionTitle({
+  icon,
+  title,
+  meta,
+  tone,
+  action
 }: {
-  settings: AppSettings;
-  message: string;
-  onChange: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
-  onSubmit: (event: FormEvent) => void;
+  icon: string;
+  title: string;
+  meta?: string;
+  tone?: "ok" | "warn";
+  action?: ReactNode;
 }) {
-  const hasPreset = AUDIO_PRESETS.some((preset) => preset.format === settings.audioFormat);
+  return (
+    <div className="console-section-head">
+      <img className="console-section-icon" src={icon} alt="" aria-hidden="true" draggable={false} />
+      <h3>{title}</h3>
+      {meta ? <span className={`console-pill ${tone || ""}`}>{meta}</span> : null}
+      {action ? <div className="console-head-action">{action}</div> : null}
+    </div>
+  );
+}
+
+function AudioQualitySelector({
+  format,
+  onSelect
+}: {
+  format: string;
+  onSelect: (format: string) => void;
+}) {
+  const hasPreset = AUDIO_PRESETS.some((preset) => preset.format === format);
 
   return (
-    <form className="settings-form" onSubmit={onSubmit}>
-      <div className="settings-inline-row">
-        <Field label="音频格式">
-          <select
-            aria-label="下载音质"
-            value={settings.audioFormat}
-            onChange={(event) => {
-              onChange("audioFormat", event.target.value);
-              onChange("audioQuality", "0");
-            }}
-          >
-            {AUDIO_PRESETS.map((preset) => (
-              <option key={preset.format} value={preset.format}>{preset.label}</option>
-            ))}
-            {!hasPreset ? <option value={settings.audioFormat}>{settings.audioFormat.toUpperCase()}</option> : null}
-          </select>
-        </Field>
-        <Button className="settings-primary" type="submit">保存</Button>
+    <div className="console-segment-group" role="radiogroup" aria-label="下载音质">
+      {AUDIO_PRESETS.map((preset) => (
+        <button
+          key={preset.format}
+          type="button"
+          role="radio"
+          aria-checked={format === preset.format}
+          className={`console-segment-btn ${format === preset.format ? "active" : ""}`}
+          onClick={() => onSelect(preset.format)}
+        >
+          {preset.label}
+        </button>
+      ))}
+      {!hasPreset ? (
+        <button type="button" role="radio" aria-checked className="console-segment-btn active">
+          {format.toUpperCase()}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function SiteCookiesManager({
+  statuses,
+  fallbackCookies,
+  message,
+  savingSite,
+  onSave,
+  onClear
+}: {
+  statuses: CookieStatuses | null;
+  fallbackCookies?: RuntimeStatus["cookies"];
+  message: string;
+  savingSite: CookieSite | "";
+  onSave: (site: CookieSite, content: string) => Promise<boolean>;
+  onClear: (site: CookieSite) => void;
+}) {
+  const [openSite, setOpenSite] = useState<CookieSite | "">("");
+  const [drafts, setDrafts] = useState<Record<CookieSite, string>>({ bilibili: "", youtube: "" });
+  const [fileHint, setFileHint] = useState("");
+  const hasLoaded = Boolean(statuses || fallbackCookies);
+
+  async function loadFile(site: CookieSite, file: File | undefined) {
+    if (!file) return;
+    const text = await file.text();
+    setDrafts((current) => ({ ...current, [site]: text }));
+    setFileHint(`已读取：${file.name}`);
+  }
+
+  async function handleSubmit(event: FormEvent, site: CookieSite) {
+    event.preventDefault();
+    const ok = await onSave(site, drafts[site]);
+    if (ok) {
+      setDrafts((current) => ({ ...current, [site]: "" }));
+      setFileHint("");
+      setOpenSite("");
+    }
+  }
+
+  return (
+    <div className="console-form">
+      <div className="console-list">
+        {COOKIE_SITES.map((site) => {
+          const item = statuses?.[site.id] ?? fallbackCookies?.[site.id];
+          const isOpen = openSite === site.id;
+          const isSaving = savingSite === site.id;
+
+          return (
+            <div className="console-site-item" key={site.id}>
+              <div className="console-kv-row">
+                <div className="console-kv-inline">
+                  <span className={`console-led ${item?.exists ? "done" : ""}`} aria-hidden="true" />
+                  <span className="console-site-name">{site.label}</span>
+                  <span className="console-site-state">
+                    {!hasLoaded ? "读取中…" : item?.exists ? "已生效" : "未配置"}
+                  </span>
+                  {item?.updatedAt ? (
+                    <span className="console-time">更新于 {new Date(item.updatedAt).toLocaleDateString()}</span>
+                  ) : (
+                    <span className="console-time">{site.hint}</span>
+                  )}
+                </div>
+                <div className="console-actions">
+                  <Button
+                    variant="secondary"
+                    size="compact"
+                    type="button"
+                    onClick={() => {
+                      setFileHint("");
+                      setOpenSite(isOpen ? "" : site.id);
+                    }}
+                  >
+                    {isOpen ? "收起" : item?.exists ? "更新" : "配置"}
+                  </Button>
+                  {item?.exists ? (
+                    <Button
+                      variant="danger"
+                      size="compact"
+                      type="button"
+                      disabled={isSaving}
+                      onClick={() => onClear(site.id)}
+                    >
+                      清空
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+
+              {isOpen && (
+                <form className="console-fold-body" onSubmit={(event) => void handleSubmit(event, site.id)}>
+                  <div className="console-file-row">
+                    <label className="button secondary compact console-file-btn">
+                      <span>选择 cookies.txt</span>
+                      <input
+                        className="console-file-input"
+                        aria-label={`选择 ${site.label} cookies.txt`}
+                        type="file"
+                        accept=".txt,text/plain"
+                        onChange={(event) => void loadFile(site.id, event.target.files?.[0])}
+                      />
+                    </label>
+                    {fileHint ? <span className="console-time">{fileHint}</span> : null}
+                  </div>
+                  <textarea
+                    className="mono"
+                    aria-label={`粘贴 ${site.label} Cookie`}
+                    value={drafts[site.id]}
+                    onChange={(event) => setDrafts((current) => ({ ...current, [site.id]: event.target.value }))}
+                    placeholder="或粘贴 cookies.txt 内容…"
+                    spellCheck={false}
+                  />
+                  <div className="console-actions">
+                    <Button type="submit" disabled={isSaving}>{isSaving ? "保存中…" : "保存凭证"}</Button>
+                  </div>
+                </form>
+              )}
+            </div>
+          );
+        })}
       </div>
-      {message && <div className="settings-message">{message}</div>}
-    </form>
+      {message && <div className="console-msg">{message}</div>}
+    </div>
+  );
+}
+
+function ServerAddressConnect({ status }: { status: RuntimeStatus }) {
+  const [copiedUrl, setCopiedUrl] = useState("");
+  const primaryUrl = status.lan[0]?.navidromeUrl || status.navidromeUrl;
+  const extraUrls = status.lan.slice(1).map((item) => item.navidromeUrl);
+
+  async function copy(url: string) {
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      const textarea = document.createElement("textarea");
+      textarea.value = url;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      copied = document.execCommand("copy");
+      textarea.remove();
+    }
+    if (copied) {
+      setCopiedUrl(url);
+      window.setTimeout(() => setCopiedUrl((current) => current === url ? "" : current), 1800);
+    }
+  }
+
+  return (
+    <div className="console-form">
+      <div className="console-kv-row console-copy-row">
+        <span className="console-kv-val mono">{primaryUrl || "未检测到局域网地址"}</span>
+        {primaryUrl ? (
+          <Button className="console-copy-btn" variant="secondary" size="compact" type="button" onClick={() => void copy(primaryUrl)}>
+            <img className="button-pixel-icon" src={iconCopy} alt="" aria-hidden="true" draggable={false} />
+            <span>{copiedUrl === primaryUrl ? "已复制" : "复制"}</span>
+          </Button>
+        ) : null}
+      </div>
+
+      {extraUrls.length > 0 ? (
+        <details className="console-fold">
+          <summary>其他地址（{extraUrls.length}）</summary>
+          <div className="console-fold-body">
+            {extraUrls.map((url) => (
+              <div className="console-kv-row console-copy-row" key={url}>
+                <span className="console-kv-val mono">{url}</span>
+                <Button className="console-copy-btn" variant="secondary" size="compact" type="button" onClick={() => void copy(url)}>
+                  <img className="button-pixel-icon" src={iconCopy} alt="" aria-hidden="true" draggable={false} />
+                  <span>{copiedUrl === url ? "已复制" : "复制"}</span>
+                </Button>
+              </div>
+            ))}
+          </div>
+        </details>
+      ) : null}
+    </div>
   );
 }
 
@@ -294,58 +521,42 @@ function SystemSettingsForm({
   onSubmit: (event: FormEvent) => void;
 }) {
   return (
-    <form className="settings-form" onSubmit={onSubmit}>
-      <div className="settings-field-grid">
-        <Field label="音乐目录">
-          <input
-            aria-label="音乐目录"
-            value={settings.musicDir}
-            onChange={(event) => onChange("musicDir", event.target.value)}
-          />
-        </Field>
-        <Field label="Navidrome 地址">
-          <input
-            aria-label="Navidrome 地址"
-            value={settings.navidromeBaseUrl}
-            onChange={(event) => onChange("navidromeBaseUrl", event.target.value)}
-          />
-        </Field>
-        <Field label="Navidrome 用户名">
-          <input
-            aria-label="Navidrome 用户名"
-            value={settings.navidromeUsername}
-            onChange={(event) => onChange("navidromeUsername", event.target.value)}
-          />
-        </Field>
-        <Field label="Navidrome 密码">
-          <input
-            aria-label="Navidrome 密码"
-            type="password"
-            value={settings.navidromePassword}
-            onChange={(event) => onChange("navidromePassword", event.target.value)}
-          />
-        </Field>
+    <form className="console-form" onSubmit={onSubmit}>
+      <div className="console-grid-2">
+        <label className="console-field">
+          <span>音乐目录</span>
+          <input className="mono" aria-label="音乐目录" value={settings.musicDir} onChange={(e) => onChange("musicDir", e.target.value)} />
+        </label>
+        <label className="console-field">
+          <span>Navidrome 地址</span>
+          <input className="mono" aria-label="Navidrome 地址" value={settings.navidromeBaseUrl} onChange={(e) => onChange("navidromeBaseUrl", e.target.value)} />
+        </label>
+        <label className="console-field">
+          <span>Navidrome 用户名</span>
+          <input aria-label="Navidrome 用户名" value={settings.navidromeUsername} onChange={(e) => onChange("navidromeUsername", e.target.value)} />
+        </label>
+        <label className="console-field">
+          <span>Navidrome 密码</span>
+          <input aria-label="Navidrome 密码" type="password" value={settings.navidromePassword} onChange={(e) => onChange("navidromePassword", e.target.value)} />
+        </label>
       </div>
-      <Disclosure title="下载工具路径" description="一般无需改动，仅在自定义安装位置时调整。">
-        <div className="settings-field-grid">
-          <Field label="yt-dlp">
-            <input
-              aria-label="yt-dlp"
-              value={settings.ytdlpPath}
-              onChange={(event) => onChange("ytdlpPath", event.target.value)}
-            />
-          </Field>
-          <Field label="ffmpeg">
-            <input
-              aria-label="ffmpeg"
-              value={settings.ffmpegPath}
-              onChange={(event) => onChange("ffmpegPath", event.target.value)}
-            />
-          </Field>
+      <details className="console-fold">
+        <summary>下载工具路径（yt-dlp / ffmpeg）</summary>
+        <div className="console-fold-body console-grid-2">
+          <label className="console-field">
+            <span>yt-dlp</span>
+            <input className="mono" aria-label="yt-dlp" value={settings.ytdlpPath} onChange={(e) => onChange("ytdlpPath", e.target.value)} />
+          </label>
+          <label className="console-field">
+            <span>ffmpeg</span>
+            <input className="mono" aria-label="ffmpeg" value={settings.ffmpegPath} onChange={(e) => onChange("ffmpegPath", e.target.value)} />
+          </label>
         </div>
-      </Disclosure>
-      <Button className="settings-primary" type="submit">保存设置</Button>
-      {message && <div className="settings-message">{message}</div>}
+      </details>
+      <div className="console-actions">
+        <Button type="submit">保存设置</Button>
+        {message && <span className="console-msg">{message}</span>}
+      </div>
     </form>
   );
 }
@@ -362,7 +573,7 @@ function AccountSecurity({
   onLogout,
   onLogoutAllDevices
 }: {
-  authStatus: AuthStatus | null;
+  authStatus: AuthStatus;
   currentPassword: string;
   newPassword: string;
   message: string;
@@ -373,53 +584,35 @@ function AccountSecurity({
   onLogout: () => void;
   onLogoutAllDevices: () => void;
 }) {
-  if (!authStatus?.enabled) {
-    return <EmptyState>当前未启用登录鉴权</EmptyState>;
-  }
-
   return (
-    <form className="account-security" onSubmit={onSubmit}>
-      <div className="facts">
-        <Fact label="当前用户" value={authStatus.user?.username || "未知"} />
-        <Fact label="身份" value={formatRole(authStatus.user?.role || "admin")} />
+    <form className="console-form" onSubmit={onSubmit}>
+      <div className="console-kv-row">
+        <span className="console-kv-label">账号</span>
+        <span className="console-kv-val">
+          {authStatus.user?.username || "未知"} · {formatRole(authStatus.user?.role || "admin")}
+        </span>
       </div>
-      <div className="settings-field-grid">
-        <Field label="当前密码">
-          <input
-            aria-label="当前密码"
-            type="password"
-            value={currentPassword}
-            onChange={(event) => onCurrentPasswordChange(event.target.value)}
-            autoComplete="current-password"
-          />
-        </Field>
-        <Field label="新密码">
-          <input
-            aria-label="新密码"
-            type="password"
-            value={newPassword}
-            onChange={(event) => onNewPasswordChange(event.target.value)}
-            autoComplete="new-password"
-          />
-        </Field>
+      <div className="console-grid-2">
+        <label className="console-field">
+          <span>当前密码</span>
+          <input aria-label="当前密码" type="password" value={currentPassword} onChange={(e) => onCurrentPasswordChange(e.target.value)} autoComplete="current-password" />
+        </label>
+        <label className="console-field">
+          <span>新密码</span>
+          <input aria-label="新密码" type="password" value={newPassword} onChange={(e) => onNewPasswordChange(e.target.value)} autoComplete="new-password" />
+        </label>
       </div>
-      <div className="inline-actions">
-        <Button type="submit" disabled={saving}>
-          {saving ? "保存中..." : "修改密码"}
-        </Button>
-        <Button variant="secondary" type="button" onClick={onLogout}>
-          退出登录
-        </Button>
-        <Button variant="danger" type="button" onClick={onLogoutAllDevices}>
-          退出所有设备
-        </Button>
+      <div className="console-actions">
+        <Button type="submit" disabled={saving}>{saving ? "保存中…" : "修改密码"}</Button>
+        <Button variant="secondary" type="button" onClick={onLogout}>退出登录</Button>
+        <Button variant="danger" type="button" onClick={onLogoutAllDevices}>退出所有设备</Button>
       </div>
-      {message && <div className="settings-message">{message}</div>}
+      {message && <div className="console-msg">{message}</div>}
     </form>
   );
 }
 
-function UserManagement({
+function UserManagementSection({
   users,
   username,
   password,
@@ -454,227 +647,65 @@ function UserManagement({
   onNavidromePasswordChange: (userId: string, value: string) => void;
   onSyncUserNavidrome: (userId: string) => void;
 }) {
+  const [creating, setCreating] = useState(false);
   const [editingUserId, setEditingUserId] = useState("");
 
   return (
-    <div className="user-management">
-      <form className="user-create-form" onSubmit={onSubmit}>
-        <div className="settings-field-grid">
-          <Field label="用户名">
-            <input
-              aria-label="用户名"
-              value={username}
-              onChange={(event) => onUsernameChange(event.target.value)}
-              autoComplete="off"
-              placeholder="friend_name"
-            />
-          </Field>
-          <Field label="初始密码">
-            <input
-              aria-label="初始密码"
-              type="password"
-              value={password}
-              onChange={(event) => onPasswordChange(event.target.value)}
-              autoComplete="new-password"
-            />
-          </Field>
-          <Field label="角色">
-            <select
-              aria-label="角色"
-              value={role}
-              onChange={(event) => onRoleChange(event.target.value === "admin" ? "admin" : "member")}
-            >
+    <section className="console-section">
+      <SectionTitle
+        icon={iconAccount}
+        title="成员管理"
+        action={
+          <Button variant="secondary" size="compact" type="button" onClick={() => setCreating((v) => !v)}>
+            {creating ? "收起" : "+ 新建成员"}
+          </Button>
+        }
+      />
+
+      <div className="console-form">
+        {creating && (
+          <form className="console-create-bar" onSubmit={onSubmit}>
+            <input aria-label="用户名" value={username} onChange={(e) => onUsernameChange(e.target.value)} autoComplete="off" placeholder="用户名" />
+            <input aria-label="初始密码" type="password" value={password} onChange={(e) => onPasswordChange(e.target.value)} autoComplete="new-password" placeholder="初始密码" />
+            <select aria-label="角色" value={role} onChange={(e) => onRoleChange(e.target.value === "admin" ? "admin" : "member")}>
               <option value="member">普通成员</option>
               <option value="admin">管理员</option>
             </select>
-          </Field>
-        </div>
-        <div className="inline-actions">
-          <Button type="submit" disabled={saving}>
-            {saving ? "创建中..." : "创建账号"}
-          </Button>
-        </div>
-        {message && <div className="settings-message user-management-message">{message}</div>}
-      </form>
+            <Button type="submit" disabled={saving}>{saving ? "创建中…" : "新建"}</Button>
+          </form>
+        )}
+        {message && <div className="console-msg">{message}</div>}
 
-      <div className="user-list">
-        {users.length ? users.map((user) => {
-          const isEditing = editingUserId === user.id;
-          const navidromeUsername = navidromeUsernames[user.id] ?? user.navidromeUsername ?? user.username;
-          return (
-            <div className="user-row" key={user.id}>
-              <div className="user-row-head">
-                <div className="user-summary">
-                  <strong>{user.username}</strong>
-                  <span>{formatRole(user.role)} · {formatNavidromeStatus(user)}</span>
-                </div>
-                <Button
-                  type="button"
-                  size="compact"
-                  variant="secondary"
-                  onClick={() => setEditingUserId(isEditing ? "" : user.id)}
-                >
-                  {isEditing ? "收起" : "配置手机"}
-                </Button>
-              </div>
-              {isEditing && (
-                <div className="user-navidrome-actions">
-                  <input
-                    aria-label={`${user.username} Navidrome 用户名`}
-                    value={navidromeUsername}
-                    onChange={(event) => onNavidromeUsernameChange(user.id, event.target.value)}
-                    placeholder="手机端用户名"
-                    autoComplete="off"
-                  />
-                  <input
-                    aria-label={`${user.username} 移动端初始密码`}
-                    type="password"
-                    value={navidromePasswords[user.id] || ""}
-                    onChange={(event) => onNavidromePasswordChange(user.id, event.target.value)}
-                    placeholder="新建时填写密码"
-                    autoComplete="new-password"
-                  />
-                  <Button
-                    type="button"
-                    size="compact"
-                    variant="secondary"
-                    disabled={syncingNavidromeUserId === user.id}
-                    onClick={() => onSyncUserNavidrome(user.id)}
-                  >
-                    {syncingNavidromeUserId === user.id ? "配置中..." : "保存绑定"}
+        <div className="console-list">
+          {users.length ? users.map((user) => {
+            const isEditing = editingUserId === user.id;
+            const navidromeUsername = navidromeUsernames[user.id] ?? user.navidromeUsername ?? user.username;
+            return (
+              <div className="console-user-item" key={user.id}>
+                <div className="console-kv-row">
+                  <div className="console-user-info">
+                    <strong>{user.username}</strong>
+                    <span>{formatRole(user.role)} · {formatNavidromeStatus(user)}</span>
+                  </div>
+                  <Button type="button" size="compact" variant="secondary" onClick={() => setEditingUserId(isEditing ? "" : user.id)}>
+                    {isEditing ? "收起" : "手机端"}
                   </Button>
                 </div>
-              )}
-            </div>
-          );
-        }) : <EmptyState>暂无成员账号</EmptyState>}
-      </div>
-    </div>
-  );
-}
-
-function BilibiliCookieManager({
-  status,
-  content,
-  message,
-  saving,
-  onContentChange,
-  onFileLoad,
-  onSubmit,
-  onClear
-}: {
-  status: CookieFileStatus | null;
-  content: string;
-  message: string;
-  saving: boolean;
-  onContentChange: (value: string) => void;
-  onFileLoad: (file: File | undefined) => void;
-  onSubmit: (event: FormEvent) => void;
-  onClear: () => void;
-}) {
-  return (
-    <form className="cookie-manager" onSubmit={onSubmit}>
-      <div className="facts">
-        <Fact label="当前状态" value={!status ? "读取中…" : status.exists ? "已生效" : "未配置"} />
-        <Fact label="上次更新" value={status?.updatedAt ? new Date(status.updatedAt).toLocaleString() : "暂无"} />
-      </div>
-      <Disclosure title={status?.exists ? "更新凭证" : "配置凭证"} description="上传或粘贴 cookies.txt 内容。">
-        <Field label="选择 cookies.txt">
-          <input
-            aria-label="选择 cookies.txt"
-            type="file"
-            accept=".txt,text/plain"
-            onChange={(event) => onFileLoad(event.target.files?.[0])}
-          />
-        </Field>
-        <Field label="或粘贴内容">
-          <textarea
-            aria-label="或粘贴内容"
-            value={content}
-            onChange={(event) => onContentChange(event.target.value)}
-            placeholder="# Netscape HTTP Cookie File&#10;.bilibili.com&#9;TRUE&#9;/&#9;FALSE..."
-            spellCheck={false}
-          />
-        </Field>
-        <div className="inline-actions">
-          <Button variant="primary" type="submit" disabled={saving}>
-            {saving ? "保存中..." : "保存凭证"}
-          </Button>
-          <Button variant="danger" type="button" onClick={onClear} disabled={saving || !status?.exists}>
-            清空凭证
-          </Button>
+                {isEditing && (
+                  <div className="console-user-edit">
+                    <input aria-label={`${user.username} Navidrome 用户名`} value={navidromeUsername} onChange={(e) => onNavidromeUsernameChange(user.id, e.target.value)} placeholder="手机端用户名" autoComplete="off" />
+                    <input aria-label={`${user.username} 移动端初始密码`} type="password" value={navidromePasswords[user.id] || ""} onChange={(e) => onNavidromePasswordChange(user.id, e.target.value)} placeholder="新建时填写密码" autoComplete="new-password" />
+                    <Button type="button" size="compact" variant="primary" disabled={syncingNavidromeUserId === user.id} onClick={() => onSyncUserNavidrome(user.id)}>
+                      {syncingNavidromeUserId === user.id ? "配置中…" : "保存"}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            );
+          }) : <div className="console-empty">暂无成员</div>}
         </div>
-      </Disclosure>
-      {message && <div className="settings-message">{message}</div>}
-    </form>
-  );
-}
-
-function MobileConnect({ status }: { status: RuntimeStatus }) {
-  const [copiedUrl, setCopiedUrl] = useState("");
-
-  async function copy(url: string) {
-    let copied = false;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-        copied = true;
-      }
-    } catch {
-      copied = false;
-    }
-    if (!copied) {
-      const textarea = document.createElement("textarea");
-      textarea.value = url;
-      textarea.style.position = "fixed";
-      textarea.style.opacity = "0";
-      document.body.appendChild(textarea);
-      textarea.select();
-      copied = document.execCommand("copy");
-      textarea.remove();
-    }
-    if (copied) {
-      setCopiedUrl(url);
-      window.setTimeout(() => setCopiedUrl((current) => current === url ? "" : current), 1800);
-    }
-  }
-
-  if (!status.lan.length) return <EmptyState>没有检测到局域网地址</EmptyState>;
-
-  return (
-    <div className="lan-copy-list">
-      {status.lan.map((item) => (
-        <div className="lan-copy-group" key={item.address}>
-          <CopyRow label="手机听歌地址" url={item.navidromeUrl} copied={copiedUrl === item.navidromeUrl} onCopy={copy} />
-          <CopyRow label="网页访问地址" url={item.collectorUrl} copied={copiedUrl === item.collectorUrl} onCopy={copy} />
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function CopyRow({
-  label,
-  url,
-  copied,
-  onCopy
-}: {
-  label: string;
-  url: string;
-  copied: boolean;
-  onCopy: (url: string) => void;
-}) {
-  return (
-    <div className="lan-copy-row">
-      <div className="lan-copy-info">
-        <span>{label}</span>
-        <strong>{url}</strong>
       </div>
-      <Button className="lan-copy-button" variant="secondary" size="compact" type="button" onClick={() => void onCopy(url)}>
-        <img className="button-pixel-icon" src={iconCopy} alt="" aria-hidden="true" draggable={false} />
-        <span>{copied ? "已复制" : "复制"}</span>
-      </Button>
-    </div>
+    </section>
   );
 }
 
@@ -683,7 +714,7 @@ function formatRole(role: UserAccount["role"]) {
 }
 
 function formatNavidromeStatus(user: UserAccount) {
-  if (user.navidromeSyncedAt) return `手机听歌已开通（${user.navidromeUsername || user.username}）`;
-  if (user.navidromeSyncError) return `手机听歌配置失败`;
-  return "手机听歌未开通";
+  if (user.navidromeSyncedAt) return `手机端已开通（${user.navidromeUsername || user.username}）`;
+  if (user.navidromeSyncError) return "手机端异常";
+  return "手机端未开通";
 }

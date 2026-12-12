@@ -93,6 +93,41 @@ export function updateSettings(config: ApiConfig, input: Partial<AppSettings>): 
   };
 }
 
+export function getUserAudioFormat(config: ApiConfig, userId?: string) {
+  if (!userId) return config.audioFormat;
+  const prefs = readUserPreferences(config);
+  return prefs[userId] || config.audioFormat;
+}
+
+export function setUserAudioFormat(config: ApiConfig, userId: string, audioFormat: string) {
+  const normalized = normalizeAudioFormat(audioFormat);
+  const prefs = readUserPreferences(config);
+  prefs[userId] = normalized;
+  const filePath = getUserPreferencesPath(config);
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, JSON.stringify(prefs, null, 2) + "\n", "utf8");
+  return normalized;
+}
+
+function getUserPreferencesPath(config: ApiConfig) {
+  return path.join(path.dirname(config.configPath), "user-preferences.json");
+}
+
+function readUserPreferences(config: ApiConfig): Record<string, string> {
+  const filePath = getUserPreferencesPath(config);
+  if (!fs.existsSync(filePath)) return {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, "utf8")) as Record<string, unknown>;
+    const result: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed || {})) {
+      if (typeof value === "string" && value.trim()) result[key] = value.trim();
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
 function normalizePath(value: string) {
   const trimmed = value.trim();
   if (!trimmed) return "";

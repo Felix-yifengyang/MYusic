@@ -4,9 +4,10 @@ import Fastify from "fastify";
 import type { DownloadJob, IngestionRecord, Playlist, RuntimeStatus } from "@myusic/shared";
 import type { ApiConfig } from "./config";
 import { AuthError, createAuthService } from "./auth";
-import { getCookieFileStatus } from "./cookies";
+import { getCookieStatuses } from "./cookies";
 import { seedIngestionsFromJobs } from "./ingestion-store";
 import { getLanAddresses } from "./network";
+import { getUserAudioFormat } from "./settings";
 import { createRepository } from "./persistence";
 import type { AppStateRepository } from "./persistence/repository";
 import { createStatePersister } from "./persistence/state-persister";
@@ -64,23 +65,16 @@ export async function createApiServer(options: CreateApiServerOptions) {
     const navidromeUrl = config.navidrome.baseUrl || "http://127.0.0.1:4533";
     const navidromePort = readPortFromUrl(navidromeUrl);
     const collectorUrl = `http://127.0.0.1:${config.port}`;
-    const bilibiliCookies = config.cookies.bilibili || "";
-    const bilibiliCookieStatus = getCookieFileStatus(bilibiliCookies);
+    const userId = auth ? request.auth?.user.id : undefined;
+    const cookies = getCookieStatuses(config, userId);
 
     return {
       ok: true,
       collectorUrl,
       navidromeUrl,
       musicDir: config.musicDir,
-      audioFormat: config.audioFormat,
-      cookies: {
-        bilibili: {
-          path: bilibiliCookieStatus.path,
-          exists: bilibiliCookieStatus.exists,
-          size: bilibiliCookieStatus.size,
-          updatedAt: bilibiliCookieStatus.updatedAt
-        }
-      },
+      audioFormat: getUserAudioFormat(config, userId),
+      cookies,
       tools: {
         ytdlpPath: config.ytdlpPath,
         ffmpegPath: config.ffmpegPath,

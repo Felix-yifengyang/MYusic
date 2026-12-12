@@ -2,9 +2,9 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { Pool } from "pg";
-import type { DiagnosticCheck, DiagnosticsReport } from "@myusic/shared";
+import type { CookieSite, DiagnosticCheck, DiagnosticsReport } from "@myusic/shared";
 import type { ApiConfig } from "./config";
-import { getCookieFileStatus, validateBilibiliCookieContent } from "./cookies";
+import { getCookieFileStatus, getCookiePath, validateCookieContent } from "./cookies";
 import { pingNavidrome } from "./navidrome";
 
 export async function getDiagnostics(config: ApiConfig): Promise<DiagnosticsReport> {
@@ -13,7 +13,8 @@ export async function getDiagnostics(config: ApiConfig): Promise<DiagnosticsRepo
     fileCheck("yt-dlp", "yt-dlp", config.ytdlpPath, "运行 .\\scripts\\setup-windows.ps1，或在设置中填写正确的 yt-dlp 路径。"),
     optionalFileCheck("ffmpeg", "ffmpeg", config.ffmpegPath, "运行 .\\scripts\\setup-windows.ps1，或在设置中填写正确的 ffmpeg 路径。"),
     directoryWritableCheck("musicDir", "音乐目录", config.musicDir, "检查音乐目录是否存在，以及当前用户是否有写入权限。"),
-    bilibiliCookieCheck(config.cookies.bilibili || "")
+    siteCookieCheck("bilibili", "BiliBili 凭证", getCookiePath(config, "bilibili")),
+    siteCookieCheck("youtube", "YouTube 凭证", getCookiePath(config, "youtube"))
   ];
 
   if (config.database.driver === "postgres") {
@@ -125,36 +126,33 @@ function optionalFileCheck(
   return { id, label, level: "ok", message: filePath };
 }
 
-function bilibiliCookieCheck(filePath: string): DiagnosticCheck {
-  const suggestion = "在设置中上传或粘贴从浏览器导出的 Netscape cookies.txt。";
+function siteCookieCheck(site: CookieSite, label: string, filePath: string): DiagnosticCheck {
+  const id = `${site}Cookie`;
+  const suggestion = "在“设置”中按需上传或粘贴对应站点的 cookies.txt。";
   const status = getCookieFileStatus(filePath);
 
-  if (!filePath) {
-    return { id: "bilibiliCookie", label: "Bilibili Cookie", level: "warning", message: "未配置", suggestion };
-  }
-
   if (!status.exists) {
-    return { id: "bilibiliCookie", label: "Bilibili Cookie", level: "warning", message: `未找到：${filePath}`, suggestion };
+    return { id, label, level: "ok", message: "未配置（按需配置）" };
   }
 
   try {
     const content = fs.readFileSync(filePath, "utf8").replace(/^\uFEFF/, "");
-    const validationError = validateBilibiliCookieContent(content);
+    const validationError = validateCookieContent(site, content);
     if (validationError) {
-      return { id: "bilibiliCookie", label: "Bilibili Cookie", level: "warning", message: validationError, suggestion };
+      return { id, label, level: "warning", message: validationError, suggestion };
     }
 
     const updatedAt = status.updatedAt ? `，更新时间 ${new Date(status.updatedAt).toLocaleString("zh-CN")}` : "";
     return {
-      id: "bilibiliCookie",
-      label: "Bilibili Cookie",
+      id,
+      label,
       level: "ok",
       message: `${filePath}，${formatBytes(status.size)}${updatedAt}`
     };
   } catch (error) {
     return {
-      id: "bilibiliCookie",
-      label: "Bilibili Cookie",
+      id,
+      label,
       level: "warning",
       message: error instanceof Error ? error.message : "无法读取 Cookie 文件",
       suggestion

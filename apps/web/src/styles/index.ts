@@ -1,4 +1,5 @@
-﻿import "./base.css";
+﻿import "@fontsource/fusion-pixel-12px-proportional-sc";
+import "./base.css";
 import "./common.css";
 import "./auth-panel.css";
 import "./status-panel.css";

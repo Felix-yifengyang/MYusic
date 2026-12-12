@@ -23,7 +23,7 @@
 
   position: relative;
   width: max(100vw, 150dvh);
-  height: max(100dvh, calc(100vw * 2 / 3));
+  height: max(100dvh, calc(100vw / 2.15));
   background-image:
     url("../assets/images/room/bg-room.webp"),
     var(--room-weather-image);

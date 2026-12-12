@@ -8,6 +8,7 @@ export interface DownloadConfig {
   ffmpegPath?: string;
   cookies?: {
     bilibili?: string;
+    youtube?: string;
   };
 }
 
@@ -48,10 +49,10 @@ export function createAudioDownloadArgs(url: string, config: DownloadConfig): Do
   ];
   const notes: string[] = [];
 
-  const bilibiliCookies = config.cookies?.bilibili;
-  if (/^https?:\/\/([^/]+\.)?bilibili\.com\//i.test(url) && bilibiliCookies && fs.existsSync(bilibiliCookies)) {
-    args.unshift("--cookies", bilibiliCookies);
-    notes.push(`Using Bilibili cookies: ${bilibiliCookies}`);
+  const matchedCookie = resolveSiteCookie(url, config.cookies);
+  if (matchedCookie) {
+    args.unshift("--cookies", matchedCookie.filePath);
+    notes.push(`Using ${matchedCookie.label} cookies: ${matchedCookie.filePath}`);
   }
 
   if (config.ffmpegPath) {
@@ -70,13 +71,33 @@ export function createMetadataArgs(url: string, config: Pick<DownloadConfig, "co
   ];
   const notes: string[] = [];
 
-  const bilibiliCookies = config.cookies?.bilibili;
-  if (/^https?:\/\/([^/]+\.)?bilibili\.com\//i.test(url) && bilibiliCookies && fs.existsSync(bilibiliCookies)) {
-    args.unshift("--cookies", bilibiliCookies);
-    notes.push(`Using Bilibili cookies: ${bilibiliCookies}`);
+  const matchedCookie = resolveSiteCookie(url, config.cookies);
+  if (matchedCookie) {
+    args.unshift("--cookies", matchedCookie.filePath);
+    notes.push(`Using ${matchedCookie.label} cookies: ${matchedCookie.filePath}`);
   }
 
   return { args, notes };
+}
+
+function resolveSiteCookie(url: string, cookies?: DownloadConfig["cookies"]) {
+  if (!cookies) return null;
+
+  if (/^https?:\/\/([^/]+\.)?(bilibili\.com|b23\.tv)\//i.test(url)) {
+    if (cookies.bilibili && fs.existsSync(cookies.bilibili)) {
+      return { label: "Bilibili", filePath: cookies.bilibili };
+    }
+    return null;
+  }
+
+  if (/^https?:\/\/([^/]+\.)?(youtube\.com|youtu\.be)\//i.test(url)) {
+    if (cookies.youtube && fs.existsSync(cookies.youtube)) {
+      return { label: "YouTube", filePath: cookies.youtube };
+    }
+    return null;
+  }
+
+  return null;
 }
 
 export function decodeProcessOutput(value: Buffer): string {

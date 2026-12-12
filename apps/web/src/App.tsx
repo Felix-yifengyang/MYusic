@@ -3,7 +3,8 @@ import type { FormEvent } from "react";
 import type {
   AppSettings,
   AuthStatus,
-  CookieFileStatus,
+  CookieSite,
+  CookieStatuses,
   DiagnosticsReport,
   DownloadJob,
   IngestionRecord,
@@ -17,16 +18,16 @@ import {
   ApiConnectionError,
   cancelDownloadJob,
   changePassword as changePasswordApi,
-  clearBilibiliCookie as clearBilibiliCookieApi,
-  clearDownloadJobs,
+  clearSiteCookie as clearSiteCookieApi,
   createPlaylist as createPlaylistApi,
   createDownload,
   createUser as createUserApi,
   addPlaylistSong as addPlaylistSongApi,
+  deleteDownloadJob,
   deleteNavidromeSong as deleteNavidromeSongApi,
   deletePlaylist as deletePlaylistApi,
   getAuthStatus,
-  getBilibiliCookieStatus,
+  getCookieStatuses,
   getDiagnostics,
   getHealth,
   getJobs,
@@ -39,7 +40,7 @@ import {
   logoutAllDevices as logoutAllDevicesApi,
   removePlaylistSong as removePlaylistSongApi,
   retryDownloadJob,
-  saveBilibiliCookie as saveBilibiliCookieApi,
+  saveSiteCookie as saveSiteCookieApi,
   saveSettings as saveSettingsApi,
   updatePlaylist as updatePlaylistApi,
   initializeAdmin as initializeAdminApi,
@@ -48,7 +49,7 @@ import {
 import { AuthPanel } from "./components/AuthPanel";
 import { CabinetPage } from "./components/CabinetPage";
 import { ComputerPage } from "./components/ComputerPage";
-import type { ComputerView } from "./components/ComputerPage";
+import type { ComputerSection } from "./components/ComputerPage";
 import { DownloadPanel } from "./components/DownloadPanel";
 import { coverUrl, type PlayerTrack } from "./components/playerTypes";
 import { PlaylistPage } from "./components/PlaylistPage";
@@ -83,7 +84,7 @@ export function App() {
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [users, setUsers] = useState<UserAccount[]>([]);
   const [diagnostics, setDiagnostics] = useState<DiagnosticsReport | null>(null);
-  const [cookieStatus, setCookieStatus] = useState<CookieFileStatus | null>(null);
+  const [cookieStatuses, setCookieStatuses] = useState<CookieStatuses | null>(null);
   const [turntableSongs, setTurntableSongs] = useState<NavidromeSong[]>([]);
   const [queue, setQueue] = useState<PlayerTrack[]>([]);
   const [queueIndex, setQueueIndex] = useState(-1);
@@ -91,9 +92,8 @@ export function App() {
   const [error, setError] = useState("");
   const [duplicateIngestion, setDuplicateIngestion] = useState<IngestionRecord | null>(null);
   const [settingsMessage, setSettingsMessage] = useState("");
-  const [bilibiliCookieText, setBilibiliCookieText] = useState("");
-  const [bilibiliCookieMessage, setBilibiliCookieMessage] = useState("");
-  const [bilibiliCookieSaving, setBilibiliCookieSaving] = useState(false);
+  const [cookieMessage, setCookieMessage] = useState("");
+  const [cookieSavingSite, setCookieSavingSite] = useState<CookieSite | "">("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [passwordMessage, setPasswordMessage] = useState("");
@@ -140,9 +140,9 @@ export function App() {
       const auth = authStatusRef.current;
       if (auth?.enabled && !auth.authenticated) return;
       const admin = isAdmin(auth);
-      if (admin && (activeViewRef.current === "settings" || activeViewRef.current === "collect")) void loadStatus();
+      if (activeViewRef.current === "settings" || (admin && activeViewRef.current === "collect")) void loadStatus();
       if (admin && (activeViewRef.current === "settings" || activeViewRef.current === "collect")) void loadDiagnostics();
-      if (admin && activeViewRef.current === "settings") void loadBilibiliCookieStatus();
+      if (activeViewRef.current === "settings") void loadCookieStatuses();
       if (roomViewRef.current === "cabinet" || roomViewRef.current === "playlists" || roomViewRef.current === "table") {
         void loadNavidromeSongs();
       }
@@ -155,12 +155,12 @@ export function App() {
   useEffect(() => {
     if (!authStatus || (authStatus.enabled && !authStatus.authenticated)) return;
     if (activeView === "settings") {
+      void loadStatus();
+      void loadCookieStatuses();
       if (isAdmin(authStatus)) {
-        void loadStatus();
         void loadSettings();
         void loadUsers();
         void loadDiagnostics();
-        void loadBilibiliCookieStatus();
       }
     }
     if (activeView === "collect") {
@@ -237,7 +237,7 @@ export function App() {
       loadPlaylists()
     ];
     if (isAdmin(auth)) {
-      tasks.push(loadDiagnostics(), loadBilibiliCookieStatus());
+      tasks.push(loadDiagnostics(), loadCookieStatuses());
     }
     await Promise.all(tasks);
   }
@@ -279,7 +279,7 @@ export function App() {
     setSettings(null);
     setUsers([]);
     setDiagnostics(null);
-    setCookieStatus(null);
+    setCookieStatuses(null);
     setTurntableSongs([]);
     setQueue([]);
     setQueueIndex(-1);
@@ -397,17 +397,17 @@ export function App() {
       });
   }
 
-  async function loadBilibiliCookieStatus() {
+  async function loadCookieStatuses() {
     if (frontendPreviewRef.current) {
-      setCookieStatus(createPreviewCookieStatus());
+      setCookieStatuses(createPreviewCookieStatuses());
       return;
     }
 
-    await getBilibiliCookieStatus()
-      .then(setCookieStatus)
+    await getCookieStatuses()
+      .then(setCookieStatuses)
       .catch(async (caught) => {
-        if (await handleAuthApiError(caught, setBilibiliCookieMessage)) return;
-        setBilibiliCookieMessage(errorMessage(caught));
+        if (await handleAuthApiError(caught, setCookieMessage)) return;
+        setCookieMessage(errorMessage(caught));
       });
   }
 
@@ -483,13 +483,13 @@ export function App() {
     await loadJobs();
   }
 
-  async function clearJobs() {
+  async function deleteJob(id: string) {
     if (frontendPreviewRef.current) {
-      setJobs([]);
+      setJobs((current) => current.filter((job) => job.id !== id));
       return;
     }
 
-    setJobs(await clearDownloadJobs());
+    setJobs(await deleteDownloadJob(id));
   }
 
   async function saveSettings(event: FormEvent) {
@@ -507,67 +507,81 @@ export function App() {
     await Promise.all([
       loadStatus(),
       loadDiagnostics(),
-      loadBilibiliCookieStatus()
+      loadCookieStatuses()
     ]);
     setSettingsMessage(body.restartRequired ? `已保存，需要重启：${body.restartReasons.join("；")}` : "已保存");
   }
 
-  async function loadBilibiliCookieFile(file: File | undefined) {
-    if (!file) return;
-    setBilibiliCookieText(await file.text());
-    setBilibiliCookieMessage(`已读取：${file.name}`);
+  async function selectAudioFormat(audioFormat: string) {
+    const currentFormat = settings?.audioFormat || status?.audioFormat || "";
+    if (currentFormat === audioFormat) return;
+    if (settings) setSettings({ ...settings, audioFormat, audioQuality: "0" });
+    if (status) setStatus({ ...status, audioFormat });
+
+    if (frontendPreviewRef.current) return;
+
+    await saveSettingsApi({ audioFormat, audioQuality: "0" })
+      .then(async (body) => {
+        if (isAdmin(authStatusRef.current)) setSettings(body.settings);
+        await loadStatus();
+      })
+      .catch(() => undefined);
   }
 
-  async function saveBilibiliCookie(event: FormEvent) {
-    event.preventDefault();
-    const content = bilibiliCookieText.trim();
+  async function saveSiteCookie(site: CookieSite, rawContent: string) {
+    const content = rawContent.trim();
     if (!content) {
-      setBilibiliCookieMessage("\u8bf7\u5148\u4e0a\u4f20\u6216\u7c98\u8d34 cookies.txt \u5185\u5bb9\u3002");
-      return;
+      setCookieMessage("请先上传或粘贴 cookies.txt 内容。");
+      return false;
     }
 
-    setBilibiliCookieSaving(true);
-    setBilibiliCookieMessage("");
+    setCookieSavingSite(site);
+    setCookieMessage("");
     if (frontendPreviewRef.current) {
-      setBilibiliCookieMessage("前端预览模式不会保存 Cookie。");
-      setBilibiliCookieSaving(false);
-      return;
+      setCookieMessage("前端预览模式不会保存凭证。");
+      setCookieSavingSite("");
+      return false;
     }
 
-    await saveBilibiliCookieApi(content)
+    return saveSiteCookieApi(site, content)
       .then(async (body) => {
-        setSettings(body.settings);
-        setBilibiliCookieText("");
-        setBilibiliCookieMessage(`\u5df2\u4fdd\u5b58\u5230\uff1a${body.path}`);
+        if (isAdmin(authStatusRef.current)) setSettings(body.settings);
+        setCookieMessage("凭证已保存。");
         await Promise.all([
           loadStatus(),
-          loadDiagnostics(),
-          loadBilibiliCookieStatus()
+          isAdmin(authStatusRef.current) ? loadDiagnostics() : Promise.resolve(),
+          loadCookieStatuses()
         ]);
+        return true;
       })
-      .catch((caught) => setBilibiliCookieMessage(errorMessage(caught)))
-      .finally(() => setBilibiliCookieSaving(false));
+      .catch((caught) => {
+        setCookieMessage(errorMessage(caught));
+        return false;
+      })
+      .finally(() => setCookieSavingSite(""));
   }
 
-  async function clearBilibiliCookie() {
-    setBilibiliCookieSaving(true);
-    setBilibiliCookieMessage("");
+  async function clearSiteCookie(site: CookieSite) {
+    setCookieSavingSite(site);
+    setCookieMessage("");
     if (frontendPreviewRef.current) {
-      setBilibiliCookieMessage("前端预览模式不会清空 Cookie。");
-      setBilibiliCookieSaving(false);
+      setCookieMessage("前端预览模式不会清空凭证。");
+      setCookieSavingSite("");
       return;
     }
 
-    await clearBilibiliCookieApi()
+    await clearSiteCookieApi(site)
       .then(async (nextStatus) => {
-        setCookieStatus(nextStatus);
-        setBilibiliCookieText("");
-        setBilibiliCookieMessage("Cookie \u5df2\u6e05\u7a7a\u3002");
-        await loadStatus();
-        await loadDiagnostics();
+        setCookieStatuses((current) => current ? { ...current, [site]: nextStatus } : current);
+        setCookieMessage("凭证已清空。");
+        await Promise.all([
+          loadStatus(),
+          isAdmin(authStatusRef.current) ? loadDiagnostics() : Promise.resolve(),
+          loadCookieStatuses()
+        ]);
       })
-      .catch((caught) => setBilibiliCookieMessage(errorMessage(caught)))
-      .finally(() => setBilibiliCookieSaving(false));
+      .catch((caught) => setCookieMessage(errorMessage(caught)))
+      .finally(() => setCookieSavingSite(""));
   }
 
   async function changePassword(event: FormEvent) {
@@ -773,7 +787,7 @@ export function App() {
     setJobs([]);
     setSettings(createPreviewSettings());
     setDiagnostics(createPreviewDiagnostics());
-    setCookieStatus(createPreviewCookieStatus());
+    setCookieStatuses(createPreviewCookieStatuses());
     setNavidromeSongs([]);
     setPlaylists([]);
     setSelectedPlaylistId("");
@@ -806,9 +820,9 @@ export function App() {
     setActiveView(view);
   }
 
-  function openComputerView(view: ComputerView) {
+  function openComputerSection(section: ComputerSection) {
     setRoomView("computer");
-    openManagedView(view);
+    openManagedView(section === "collect" ? "collect" : "settings");
   }
 
   function closeManagedView() {
@@ -875,8 +889,10 @@ export function App() {
       {mountedViews.includes("computer") && (
         <ComputerPage
           active={roomView === "computer" && activeView !== "player"}
-          activeView={activeView === "player" ? "collect" : activeView}
-          onNavigate={openComputerView}
+          activeSection={activeView === "settings" ? "settings" : "collect"}
+          systemIssueCount={diagnostics?.checks.filter((check) => check.level !== "ok").length ?? 0}
+          userLabel={authStatus.user ? (authStatus.user.role === "admin" ? "Admin" : authStatus.user.username) : "User"}
+          onNavigate={openComputerSection}
           onExitToRoom={closeManagedView}
         >
         {activeView === "collect" && (
@@ -892,7 +908,7 @@ export function App() {
               if (error) setError("");
             }}
             onSubmit={submitDownload}
-            onClearJobs={clearJobs}
+            onDeleteJob={deleteJob}
             onCancelJob={cancelJob}
             onRetryJob={retryJob}
           />
@@ -903,14 +919,12 @@ export function App() {
             settings={settings}
             status={status}
             authStatus={authStatus}
-            isAdmin={isAdmin(authStatus)}
             users={users}
-            cookieStatus={cookieStatus}
+            cookieStatuses={cookieStatuses}
             diagnostics={diagnostics}
             settingsMessage={settingsMessage}
-            bilibiliCookieText={bilibiliCookieText}
-            bilibiliCookieMessage={bilibiliCookieMessage}
-            bilibiliCookieSaving={bilibiliCookieSaving}
+            cookieMessage={cookieMessage}
+            cookieSavingSite={cookieSavingSite}
             currentPassword={currentPassword}
             newPassword={newPassword}
             passwordMessage={passwordMessage}
@@ -923,12 +937,11 @@ export function App() {
             navidromeUsernames={navidromeUsernames}
             navidromePasswords={navidromePasswords}
             syncingNavidromeUserId={syncingNavidromeUserId}
+            onAudioFormatSelect={(format) => void selectAudioFormat(format)}
             onSettingsChange={updateSetting}
             onSettingsSubmit={saveSettings}
-            onCookieContentChange={setBilibiliCookieText}
-            onCookieFileLoad={loadBilibiliCookieFile}
-            onCookieSubmit={saveBilibiliCookie}
-            onCookieClear={() => void clearBilibiliCookie()}
+            onSaveSiteCookie={saveSiteCookie}
+            onClearSiteCookie={(site) => void clearSiteCookie(site)}
             onCurrentPasswordChange={setCurrentPassword}
             onNewPasswordChange={setNewPassword}
             onPasswordSubmit={changePassword}
@@ -996,6 +1009,10 @@ function createPreviewStatus(): RuntimeStatus {
       bilibili: {
         path: "",
         exists: false
+      },
+      youtube: {
+        path: "",
+        exists: false
       }
     },
     tools: {
@@ -1043,11 +1060,10 @@ function createPreviewDiagnostics(): DiagnosticsReport {
   };
 }
 
-function createPreviewCookieStatus(): CookieFileStatus {
+function createPreviewCookieStatuses(): CookieStatuses {
   return {
-    path: "",
-    exists: false,
-    size: 0
+    bilibili: { path: "", exists: false, size: 0 },
+    youtube: { path: "", exists: false, size: 0 }
   };
 }
 
