@@ -146,6 +146,131 @@ export function TurntablePage({
   }, [volume, currentTrack?.key]);
 
   useEffect(() => {
+    document.title = currentTrack && playing ? `${currentTrack.title} - MYusic` : "MYusic";
+    return () => {
+      document.title = "MYusic";
+    };
+  }, [currentTrack, playing]);
+
+  const mediaActionsRef = useRef({
+    play: () => { void audioRef.current?.play().catch(() => undefined); },
+    pause: () => { audioRef.current?.pause(); },
+    previous: () => undefined as void,
+    next: () => undefined as void,
+    seekTo: (_time: number) => undefined as void
+  });
+
+  mediaActionsRef.current = {
+    play: () => {
+      void audioRef.current?.play().catch(() => undefined);
+    },
+    pause: () => {
+      audioRef.current?.pause();
+    },
+    previous: () => {
+      if (!canPrevious) return;
+      const sourceRecord = active
+        ? pageRef.current?.querySelector<HTMLElement>(".side-record-previous .side-record-disc")
+        : undefined;
+      changeRecord(onPrevious, sourceRecord ?? undefined, false, true);
+    },
+    next: () => {
+      if (!canNext) return;
+      const sourceRecord = active
+        ? pageRef.current?.querySelector<HTMLElement>(".side-record-next .side-record-disc")
+        : undefined;
+      changeRecord(onNext, sourceRecord ?? undefined, false, true);
+    },
+    seekTo: (nextTime: number) => {
+      const audio = audioRef.current;
+      if (!audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+      const clamped = clamp(nextTime, 0, audio.duration);
+      audio.currentTime = clamped;
+      updateAudioState((state) => ({ ...state, currentTime: clamped }));
+      if (currentTrack) onSavePlaybackTime(currentTrack.key, clamped);
+    }
+  };
+
+  useEffect(() => {
+    const mediaSession = navigator.mediaSession;
+    if (!mediaSession) return;
+
+    if (!currentTrack) {
+      mediaSession.metadata = null;
+      mediaSession.playbackState = "none";
+      return;
+    }
+
+    if (typeof MediaMetadata !== "undefined") {
+      const artworkUrl = currentTrack.coverUrl
+        ? new URL(currentTrack.coverUrl, window.location.origin).href
+        : "";
+      mediaSession.metadata = new MediaMetadata({
+        title: currentTrack.title,
+        artist: currentTrack.artist || "",
+        album: currentTrack.album || "MYusic",
+        artwork: artworkUrl ? [{ src: artworkUrl }] : []
+      });
+    }
+    mediaSession.playbackState = playing ? "playing" : "paused";
+  }, [currentTrack, playing]);
+
+  useEffect(() => {
+    const mediaSession = navigator.mediaSession;
+    if (!mediaSession || !("setPositionState" in mediaSession)) return;
+    if (!currentTrack || !Number.isFinite(duration) || duration <= 0) return;
+
+    try {
+      mediaSession.setPositionState({
+        duration,
+        playbackRate: 1,
+        position: clamp(audioRef.current?.currentTime ?? currentTime, 0, duration)
+      });
+    } catch {
+      // Ignore transient position state errors while stream metadata is switching.
+    }
+  }, [currentTrack?.key, duration, playing]);
+
+  useEffect(() => {
+    const mediaSession = navigator.mediaSession;
+    if (!mediaSession) return;
+
+    const bind = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+      try {
+        mediaSession.setActionHandler(action, handler);
+      } catch {
+        // Unsupported action in this browser.
+      }
+    };
+
+    bind("play", () => mediaActionsRef.current.play());
+    bind("pause", () => mediaActionsRef.current.pause());
+    bind("previoustrack", canPrevious ? () => mediaActionsRef.current.previous() : null);
+    bind("nexttrack", canNext ? () => mediaActionsRef.current.next() : null);
+    bind("seekto", (details) => {
+      if (typeof details.seekTime === "number") mediaActionsRef.current.seekTo(details.seekTime);
+    });
+    bind("seekbackward", (details) => {
+      const audio = audioRef.current;
+      if (audio) mediaActionsRef.current.seekTo(audio.currentTime - (details.seekOffset || 10));
+    });
+    bind("seekforward", (details) => {
+      const audio = audioRef.current;
+      if (audio) mediaActionsRef.current.seekTo(audio.currentTime + (details.seekOffset || 10));
+    });
+
+    return () => {
+      bind("play", null);
+      bind("pause", null);
+      bind("previoustrack", null);
+      bind("nexttrack", null);
+      bind("seekto", null);
+      bind("seekbackward", null);
+      bind("seekforward", null);
+    };
+  }, [canPrevious, canNext]);
+
+  useEffect(() => {
     const flushWhenHidden = () => {
       const audio = audioRef.current;
       if (audio && currentTrackKeyRef.current) {
@@ -377,6 +502,15 @@ export function TurntablePage({
     audio.currentTime = nextTime;
     updateAudioState((state) => ({ ...state, currentTime: nextTime }));
     if (currentTrack) onSavePlaybackTime(currentTrack.key, nextTime);
+    try {
+      navigator.mediaSession?.setPositionState?.({
+        duration,
+        playbackRate: 1,
+        position: clamp(nextTime, 0, duration)
+      });
+    } catch {
+      // Ignore if Media Session position state is unsupported.
+    }
   }
 
   function changeVolume(value: string) {
