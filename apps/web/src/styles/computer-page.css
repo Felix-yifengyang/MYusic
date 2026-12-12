@@ -642,6 +642,10 @@
 }
 
 .hifi-track-end-swap .hifi-track-status {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+  user-select: none;
   transition: opacity 140ms ease;
 }
 
@@ -650,6 +654,11 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity 140ms ease;
+}
+
+.hifi-row-delete-swap {
+  position: relative;
+  z-index: 2;
 }
 
 .hifi-track-row:hover .hifi-track-end-swap .hifi-track-status,
@@ -841,6 +850,16 @@
   letter-spacing: .03em;
 }
 
+.console-section-subtitle {
+  color: var(--muted);
+  font-size: 18px;
+  letter-spacing: .02em;
+}
+
+.console-link-btn {
+  text-decoration: none;
+}
+
 .console-head-action {
   margin-left: auto;
 }
@@ -1021,10 +1040,6 @@
   color: var(--text);
   font-size: 18px;
   overflow-wrap: anywhere;
-}
-
-.console-copy-row .console-kv-val {
-  flex: 1 1 260px;
 }
 
 .console-led {

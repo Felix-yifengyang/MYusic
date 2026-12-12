@@ -37,7 +37,6 @@ import {
   getUsers,
   login as loginApi,
   logout as logoutApi,
-  logoutAllDevices as logoutAllDevicesApi,
   removePlaylistSong as removePlaylistSongApi,
   retryDownloadJob,
   saveSiteCookie as saveSiteCookieApi,
@@ -341,11 +340,6 @@ export function App() {
     await resetAfterLogout();
   }
 
-  async function logoutAllDevices() {
-    await logoutAllDevicesApi();
-    await resetAfterLogout();
-  }
-
   async function resetAfterLogout() {
     if (frontendPreviewRef.current) {
       enterFrontendPreview();
@@ -628,7 +622,6 @@ export function App() {
     return saveSiteCookieApi(site, content)
       .then(async (body) => {
         if (isAdmin(authStatusRef.current)) setSettings(body.settings);
-        setCookieMessage("凭证已保存。");
         await Promise.all([
           loadStatus(),
           isAdmin(authStatusRef.current) ? loadDiagnostics() : Promise.resolve(),
@@ -655,7 +648,6 @@ export function App() {
     await clearSiteCookieApi(site)
       .then(async (nextStatus) => {
         setCookieStatuses((current) => current ? { ...current, [site]: nextStatus } : current);
-        setCookieMessage("凭证已清空。");
         await Promise.all([
           loadStatus(),
           isAdmin(authStatusRef.current) ? loadDiagnostics() : Promise.resolve(),
@@ -671,17 +663,21 @@ export function App() {
     setPasswordMessage("");
     if (frontendPreviewRef.current) {
       setPasswordMessage("前端预览模式未连接账号服务。");
-      return;
+      return false;
     }
 
     setPasswordSaving(true);
-    await changePasswordApi(currentPassword, newPassword)
+    return changePasswordApi(currentPassword, newPassword)
       .then(() => {
         setCurrentPassword("");
         setNewPassword("");
-        setPasswordMessage("\u5bc6\u7801\u5df2\u66f4\u65b0\u3002");
+        setPasswordMessage("密码已更新。");
+        return true;
       })
-      .catch((caught) => setPasswordMessage(errorMessage(caught)))
+      .catch((caught) => {
+        setPasswordMessage(errorMessage(caught));
+        return false;
+      })
       .finally(() => setPasswordSaving(false));
   }
 
@@ -1097,7 +1093,6 @@ export function App() {
             onNewPasswordChange={setNewPassword}
             onPasswordSubmit={changePassword}
             onLogout={() => void logout()}
-            onLogoutAllDevices={() => void logoutAllDevices()}
             onNewUserUsernameChange={setNewUserUsername}
             onNewUserPasswordChange={setNewUserPassword}
             onNewUserRoleChange={setNewUserRole}

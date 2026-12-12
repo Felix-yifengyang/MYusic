@@ -17,7 +17,6 @@ const iconMobile = new URL("../assets/images/computer/icon-mobile.webp", import.
 const iconQuality = new URL("../assets/images/computer/icon-quality.webp", import.meta.url).href;
 const iconAccount = new URL("../assets/images/computer/icon-account.webp", import.meta.url).href;
 const iconSystem = new URL("../assets/images/computer/icon-system.webp", import.meta.url).href;
-const iconCopy = new URL("../assets/images/computer/icon-copy.webp", import.meta.url).href;
 
 const AUDIO_PRESETS = [
   { format: "mp3", label: "标准 MP3" },
@@ -59,9 +58,8 @@ export interface SettingsPanelProps {
   onClearSiteCookie: (site: CookieSite) => void;
   onCurrentPasswordChange: (value: string) => void;
   onNewPasswordChange: (value: string) => void;
-  onPasswordSubmit: (event: FormEvent) => void;
+  onPasswordSubmit: (event: FormEvent) => Promise<boolean>;
   onLogout: () => void;
-  onLogoutAllDevices: () => void;
   onNewUserUsernameChange: (value: string) => void;
   onNewUserPasswordChange: (value: string) => void;
   onNewUserRoleChange: (value: UserAccount["role"]) => void;
@@ -103,7 +101,6 @@ export function SettingsPanel(props: SettingsPanelProps) {
     onNewPasswordChange,
     onPasswordSubmit,
     onLogout,
-    onLogoutAllDevices,
     onNewUserUsernameChange,
     onNewUserPasswordChange,
     onNewUserRoleChange,
@@ -115,6 +112,10 @@ export function SettingsPanel(props: SettingsPanelProps) {
   const issueCount = diagnostics?.checks.filter((check) => check.level !== "ok").length ?? 0;
   const isMultiUserAdmin = Boolean(authStatus?.enabled && authStatus.user?.role === "admin");
   const audioFormat = settings?.audioFormat || status?.audioFormat || "";
+  const accountSummary = authStatus?.user
+    ? `${authStatus.user.username} · ${formatRole(authStatus.user.role)}`
+    : "";
+  const libraryUrl = status ? resolveMusicLibraryUrl(status) : "";
 
   if (isMultiUserAdmin) {
     return (
@@ -169,9 +170,8 @@ export function SettingsPanel(props: SettingsPanelProps) {
 
         {authStatus && (
           <section className="console-section">
-            <SectionTitle icon={iconAccount} title="账号" />
+            <SectionTitle icon={iconAccount} title="账号" subtitle={accountSummary} />
             <AccountSecurity
-              authStatus={authStatus}
               currentPassword={currentPassword}
               newPassword={newPassword}
               message={passwordMessage}
@@ -180,7 +180,6 @@ export function SettingsPanel(props: SettingsPanelProps) {
               onNewPasswordChange={onNewPasswordChange}
               onSubmit={onPasswordSubmit}
               onLogout={onLogout}
-              onLogoutAllDevices={onLogoutAllDevices}
             />
           </section>
         )}
@@ -210,17 +209,30 @@ export function SettingsPanel(props: SettingsPanelProps) {
       </section>
 
       <section className="console-section">
-        <SectionTitle icon={iconMobile} title="服务器地址" />
-        {status ? (
-          <ServerAddressConnect status={status} />
-        ) : <div className="console-empty">正在读取…</div>}
+        <SectionTitle
+          icon={iconMobile}
+          title="音乐仓库地址"
+          action={
+            libraryUrl ? (
+              <a
+                className="button secondary compact console-link-btn"
+                href={libraryUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                前往仓库 →
+              </a>
+            ) : (
+              <span className="console-time">正在读取…</span>
+            )
+          }
+        />
       </section>
 
       {authStatus?.enabled && (
         <section className="console-section">
-          <SectionTitle icon={iconAccount} title="账号" />
+          <SectionTitle icon={iconAccount} title="账号" subtitle={accountSummary} />
           <AccountSecurity
-            authStatus={authStatus}
             currentPassword={currentPassword}
             newPassword={newPassword}
             message={passwordMessage}
@@ -229,7 +241,6 @@ export function SettingsPanel(props: SettingsPanelProps) {
             onNewPasswordChange={onNewPasswordChange}
             onSubmit={onPasswordSubmit}
             onLogout={onLogout}
-            onLogoutAllDevices={onLogoutAllDevices}
           />
         </section>
       )}
@@ -271,12 +282,14 @@ export function SettingsPanel(props: SettingsPanelProps) {
 function SectionTitle({
   icon,
   title,
+  subtitle,
   meta,
   tone,
   action
 }: {
   icon: string;
   title: string;
+  subtitle?: string;
   meta?: string;
   tone?: "ok" | "warn";
   action?: ReactNode;
@@ -285,6 +298,7 @@ function SectionTitle({
     <div className="console-section-head">
       <img className="console-section-icon" src={icon} alt="" aria-hidden="true" draggable={false} />
       <h3>{title}</h3>
+      {subtitle ? <span className="console-section-subtitle">{subtitle}</span> : null}
       {meta ? <span className={`console-pill ${tone || ""}`}>{meta}</span> : null}
       {action ? <div className="console-head-action">{action}</div> : null}
     </div>
@@ -446,67 +460,26 @@ function SiteCookiesManager({
   );
 }
 
-function ServerAddressConnect({ status }: { status: RuntimeStatus }) {
-  const [copiedUrl, setCopiedUrl] = useState("");
-  const primaryUrl = status.lan[0]?.navidromeUrl || status.navidromeUrl;
-  const extraUrls = status.lan.slice(1).map((item) => item.navidromeUrl);
-
-  async function copy(url: string) {
-    let copied = false;
+function resolveMusicLibraryUrl(status: RuntimeStatus) {
+  let port = "4533";
+  if (status.navidromeUrl) {
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-        copied = true;
-      }
+      const parsed = new URL(status.navidromeUrl);
+      port = parsed.port || (parsed.protocol === "https:" ? "443" : "80");
+      const host = parsed.hostname;
+      const isInternalHost =
+        host === "localhost" ||
+        host === "127.0.0.1" ||
+        host === "0.0.0.0" ||
+        !host.includes(".") ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+      if (!isInternalHost) return status.navidromeUrl;
     } catch {
-      copied = false;
-    }
-    if (!copied) {
-      const textarea = document.createElement("textarea");
-      textarea.value = url;
-      textarea.style.position = "fixed";
-      textarea.style.opacity = "0";
-      document.body.appendChild(textarea);
-      textarea.select();
-      copied = document.execCommand("copy");
-      textarea.remove();
-    }
-    if (copied) {
-      setCopiedUrl(url);
-      window.setTimeout(() => setCopiedUrl((current) => current === url ? "" : current), 1800);
+      // Fallback to current page host below.
     }
   }
-
-  return (
-    <div className="console-form">
-      <div className="console-kv-row console-copy-row">
-        <span className="console-kv-val mono">{primaryUrl || "未检测到局域网地址"}</span>
-        {primaryUrl ? (
-          <Button className="console-copy-btn" variant="secondary" size="compact" type="button" onClick={() => void copy(primaryUrl)}>
-            <img className="button-pixel-icon" src={iconCopy} alt="" aria-hidden="true" draggable={false} />
-            <span>{copiedUrl === primaryUrl ? "已复制" : "复制"}</span>
-          </Button>
-        ) : null}
-      </div>
-
-      {extraUrls.length > 0 ? (
-        <details className="console-fold">
-          <summary>其他地址（{extraUrls.length}）</summary>
-          <div className="console-fold-body">
-            {extraUrls.map((url) => (
-              <div className="console-kv-row console-copy-row" key={url}>
-                <span className="console-kv-val mono">{url}</span>
-                <Button className="console-copy-btn" variant="secondary" size="compact" type="button" onClick={() => void copy(url)}>
-                  <img className="button-pixel-icon" src={iconCopy} alt="" aria-hidden="true" draggable={false} />
-                  <span>{copiedUrl === url ? "已复制" : "复制"}</span>
-                </Button>
-              </div>
-            ))}
-          </div>
-        </details>
-      ) : null}
-    </div>
-  );
+  if (typeof window === "undefined") return status.navidromeUrl || "";
+  return `${window.location.protocol}//${window.location.hostname}:${port}`;
 }
 
 function SystemSettingsForm({
@@ -562,7 +535,6 @@ function SystemSettingsForm({
 }
 
 function AccountSecurity({
-  authStatus,
   currentPassword,
   newPassword,
   message,
@@ -570,45 +542,57 @@ function AccountSecurity({
   onCurrentPasswordChange,
   onNewPasswordChange,
   onSubmit,
-  onLogout,
-  onLogoutAllDevices
+  onLogout
 }: {
-  authStatus: AuthStatus;
   currentPassword: string;
   newPassword: string;
   message: string;
   saving: boolean;
   onCurrentPasswordChange: (value: string) => void;
   onNewPasswordChange: (value: string) => void;
-  onSubmit: (event: FormEvent) => void;
+  onSubmit: (event: FormEvent) => Promise<boolean>;
   onLogout: () => void;
-  onLogoutAllDevices: () => void;
 }) {
+  const [editingPassword, setEditingPassword] = useState(false);
+
+  async function handleSubmit(event: FormEvent) {
+    const ok = await onSubmit(event);
+    if (ok) setEditingPassword(false);
+  }
+
+  function closeEditor() {
+    setEditingPassword(false);
+    onCurrentPasswordChange("");
+    onNewPasswordChange("");
+  }
+
   return (
-    <form className="console-form" onSubmit={onSubmit}>
-      <div className="console-kv-row">
-        <span className="console-kv-label">账号</span>
-        <span className="console-kv-val">
-          {authStatus.user?.username || "未知"} · {formatRole(authStatus.user?.role || "admin")}
-        </span>
-      </div>
-      <div className="console-grid-2">
-        <label className="console-field">
-          <span>当前密码</span>
-          <input aria-label="当前密码" type="password" value={currentPassword} onChange={(e) => onCurrentPasswordChange(e.target.value)} autoComplete="current-password" />
-        </label>
-        <label className="console-field">
-          <span>新密码</span>
-          <input aria-label="新密码" type="password" value={newPassword} onChange={(e) => onNewPasswordChange(e.target.value)} autoComplete="new-password" />
-        </label>
-      </div>
+    <div className="console-form">
       <div className="console-actions">
-        <Button type="submit" disabled={saving}>{saving ? "保存中…" : "修改密码"}</Button>
-        <Button variant="secondary" type="button" onClick={onLogout}>退出登录</Button>
-        <Button variant="danger" type="button" onClick={onLogoutAllDevices}>退出所有设备</Button>
+        <Button variant="secondary" type="button" onClick={() => (editingPassword ? closeEditor() : setEditingPassword(true))}>
+          {editingPassword ? "取消修改" : "修改密码"}
+        </Button>
+        <Button variant="danger" type="button" onClick={onLogout}>退出登录</Button>
       </div>
+      {editingPassword && (
+        <form className="console-fold-body" onSubmit={(event) => void handleSubmit(event)}>
+          <div className="console-grid-2">
+            <label className="console-field">
+              <span>当前密码</span>
+              <input aria-label="当前密码" type="password" value={currentPassword} onChange={(e) => onCurrentPasswordChange(e.target.value)} autoComplete="current-password" />
+            </label>
+            <label className="console-field">
+              <span>新密码</span>
+              <input aria-label="新密码" type="password" value={newPassword} onChange={(e) => onNewPasswordChange(e.target.value)} autoComplete="new-password" />
+            </label>
+          </div>
+          <div className="console-actions">
+            <Button type="submit" disabled={saving}>{saving ? "保存中…" : "保存密码"}</Button>
+          </div>
+        </form>
+      )}
       {message && <div className="console-msg">{message}</div>}
-    </form>
+    </div>
   );
 }
 
