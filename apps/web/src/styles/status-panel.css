@@ -1,15 +1,10 @@
-﻿.facts {
-  display: grid;
-  gap: 10px;
-}
-
-.fact,
-.diagnostic {
+﻿.diagnostic {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface-2);
   padding: 12px;
 }
+
 .diagnostics {
   display: grid;
   gap: 10px;

@@ -15,17 +15,6 @@ import type {
   UserAccount
 } from "@myusic/shared";
 
-export type AgentChatRole = "system" | "user" | "assistant";
-
-export interface AgentChatMessage {
-  role: AgentChatRole;
-  content: string;
-}
-
-export interface AgentChatResponse {
-  reply: string;
-}
-
 export interface DownloadErrorBody {
   error?: string;
   code?: string;
@@ -36,11 +25,6 @@ export interface SaveSettingsResult {
   settings: AppSettings;
   restartRequired: boolean;
   restartReasons: string[];
-}
-
-export interface RematchIngestionResult {
-  matched: boolean;
-  ingestion: IngestionRecord;
 }
 
 export class ApiError extends Error {
@@ -82,10 +66,6 @@ export async function changePassword(currentPassword: string, newPassword: strin
   });
 }
 
-export async function logoutAllDevices() {
-  return requestJson<{ ok: boolean }>("/api/auth/sessions", { method: "DELETE" });
-}
-
 export async function getUsers() {
   return getJson<UserAccount[]>("/api/users");
 }
@@ -104,10 +84,6 @@ export async function getHealth() {
 
 export async function getJobs() {
   return getJson<DownloadJob[]>("/api/jobs");
-}
-
-export async function getIngestions() {
-  return getJson<IngestionRecord[]>("/api/ingestions");
 }
 
 export async function getSettings() {
@@ -153,10 +129,6 @@ export async function removePlaylistSong(id: string, songId: string) {
   return requestJson<Playlist>(`/api/playlists/${encodeURIComponent(id)}/songs/${encodeURIComponent(songId)}`, { method: "DELETE" });
 }
 
-export async function chatWithAgent(messages: AgentChatMessage[]) {
-  return postJson<AgentChatResponse>("/api/agent/chat", { messages });
-}
-
 export async function createDownload(url: string) {
   const response = await fetch("/api/download", {
     method: "POST",
@@ -175,16 +147,8 @@ export async function retryDownloadJob(id: string) {
   return postJson<DownloadJob>(`/api/jobs/${encodeURIComponent(id)}/retry`);
 }
 
-export async function clearDownloadJobs() {
-  return requestJson<DownloadJob[]>("/api/jobs", { method: "DELETE" });
-}
-
 export async function deleteDownloadJob(id: string) {
   return requestJson<DownloadJob[]>(`/api/jobs/${encodeURIComponent(id)}`, { method: "DELETE" });
-}
-
-export async function rematchIngestion(id: string) {
-  return postJson<RematchIngestionResult>("/api/ingestions/rematch", { id });
 }
 
 export async function saveSettings(settings: Partial<AppSettings>) {

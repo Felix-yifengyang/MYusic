@@ -39,14 +39,6 @@ export interface SettingsPanelProps {
   settingsMessage: string;
   cookieMessage: string;
   cookieSavingSite: CookieSite | "";
-  newUserUsername: string;
-  newUserPassword: string;
-  newUserRole: UserAccount["role"];
-  userMessage: string;
-  userSaving: boolean;
-  navidromeUsernames: Record<string, string>;
-  navidromePasswords: Record<string, string>;
-  syncingNavidromeUserId: string;
   onAudioFormatSelect: (format: string) => void;
   onSettingsChange: <K extends keyof AppSettings>(key: K, value: AppSettings[K]) => void;
   onSettingsSubmit: (event: FormEvent) => void;
@@ -55,13 +47,8 @@ export interface SettingsPanelProps {
   onVerifyPassword: (currentPassword: string) => Promise<void>;
   onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   onLogout: () => void;
-  onNewUserUsernameChange: (value: string) => void;
-  onNewUserPasswordChange: (value: string) => void;
-  onNewUserRoleChange: (value: UserAccount["role"]) => void;
-  onCreateUser: (event: FormEvent) => void;
-  onNavidromeUsernameChange: (userId: string, value: string) => void;
-  onNavidromePasswordChange: (userId: string, value: string) => void;
-  onSyncUserNavidrome: (userId: string) => void;
+  onCreateUser: (username: string, password: string, role: UserAccount["role"]) => Promise<UserAccount>;
+  onSyncUserNavidrome: (userId: string, navidromeUsername: string, password: string) => Promise<UserAccount>;
 }
 
 export function SettingsPanel(props: SettingsPanelProps) {
@@ -75,14 +62,6 @@ export function SettingsPanel(props: SettingsPanelProps) {
     settingsMessage,
     cookieMessage,
     cookieSavingSite,
-    newUserUsername,
-    newUserPassword,
-    newUserRole,
-    userMessage,
-    userSaving,
-    navidromeUsernames,
-    navidromePasswords,
-    syncingNavidromeUserId,
     onAudioFormatSelect,
     onSettingsChange,
     onSettingsSubmit,
@@ -91,12 +70,7 @@ export function SettingsPanel(props: SettingsPanelProps) {
     onVerifyPassword,
     onChangePassword,
     onLogout,
-    onNewUserUsernameChange,
-    onNewUserPasswordChange,
-    onNewUserRoleChange,
     onCreateUser,
-    onNavidromeUsernameChange,
-    onNavidromePasswordChange,
     onSyncUserNavidrome
   } = props;
   const issueCount = diagnostics?.checks.filter((check) => check.level !== "ok").length ?? 0;
@@ -111,21 +85,9 @@ export function SettingsPanel(props: SettingsPanelProps) {
     return (
       <section className="console-view">
         <UserManagementSection
+          key={authStatus?.user?.id || "admin"}
           users={users}
-          username={newUserUsername}
-          password={newUserPassword}
-          role={newUserRole}
-          message={userMessage}
-          saving={userSaving}
-          navidromeUsernames={navidromeUsernames}
-          navidromePasswords={navidromePasswords}
-          syncingNavidromeUserId={syncingNavidromeUserId}
-          onUsernameChange={onNewUserUsernameChange}
-          onPasswordChange={onNewUserPasswordChange}
-          onRoleChange={onNewUserRoleChange}
-          onSubmit={onCreateUser}
-          onNavidromeUsernameChange={onNavidromeUsernameChange}
-          onNavidromePasswordChange={onNavidromePasswordChange}
+          onCreateUser={onCreateUser}
           onSyncUserNavidrome={onSyncUserNavidrome}
         />
 
@@ -663,41 +625,71 @@ function AccountSecurity({
 
 function UserManagementSection({
   users,
-  username,
-  password,
-  role,
-  message,
-  saving,
-  navidromeUsernames,
-  navidromePasswords,
-  syncingNavidromeUserId,
-  onUsernameChange,
-  onPasswordChange,
-  onRoleChange,
-  onSubmit,
-  onNavidromeUsernameChange,
-  onNavidromePasswordChange,
+  onCreateUser,
   onSyncUserNavidrome
 }: {
   users: UserAccount[];
-  username: string;
-  password: string;
-  role: UserAccount["role"];
-  message: string;
-  saving: boolean;
-  navidromeUsernames: Record<string, string>;
-  navidromePasswords: Record<string, string>;
-  syncingNavidromeUserId: string;
-  onUsernameChange: (value: string) => void;
-  onPasswordChange: (value: string) => void;
-  onRoleChange: (value: UserAccount["role"]) => void;
-  onSubmit: (event: FormEvent) => void;
-  onNavidromeUsernameChange: (userId: string, value: string) => void;
-  onNavidromePasswordChange: (userId: string, value: string) => void;
-  onSyncUserNavidrome: (userId: string) => void;
+  onCreateUser: (username: string, password: string, role: UserAccount["role"]) => Promise<UserAccount>;
+  onSyncUserNavidrome: (userId: string, navidromeUsername: string, password: string) => Promise<UserAccount>;
 }) {
   const [creating, setCreating] = useState(false);
   const [editingUserId, setEditingUserId] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [role, setRole] = useState<UserAccount["role"]>("member");
+  const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [navidromeNames, setNavidromeNames] = useState<Record<string, string>>({});
+  const [navidromePasswords, setNavidromePasswords] = useState<Record<string, string>>({});
+  const [syncingUserId, setSyncingUserId] = useState("");
+
+  async function handleCreate(event: FormEvent) {
+    event.preventDefault();
+    setMessage("");
+    const cleanName = username.trim();
+    if (!cleanName || !password) {
+      setMessage("请填写用户名和初始密码。");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const created = await onCreateUser(cleanName, password, role);
+      setUsername("");
+      setPassword("");
+      setRole("member");
+      setMessage(`已创建账号：${created.username}`);
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSync(user: UserAccount) {
+    setMessage("");
+    const navidromeName = (navidromeNames[user.id] ?? user.navidromeUsername ?? user.username).trim();
+    if (!navidromeName) {
+      setMessage("请填写 Navidrome 用户名。");
+      return;
+    }
+
+    setSyncingUserId(user.id);
+    try {
+      const updated = await onSyncUserNavidrome(user.id, navidromeName, navidromePasswords[user.id] || "");
+      setNavidromePasswords((current) => ({ ...current, [user.id]: "" }));
+      setNavidromeNames((current) => ({ ...current, [user.id]: updated.navidromeUsername || navidromeName }));
+      setMessage(
+        updated.navidromeSyncError
+          ? `移动端配置失败：${updated.navidromeSyncError}`
+          : `已绑定 Navidrome 账号：${updated.navidromeUsername || navidromeName}`
+      );
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : String(caught));
+    } finally {
+      setSyncingUserId("");
+    }
+  }
 
   return (
     <section className="console-section">
@@ -713,10 +705,10 @@ function UserManagementSection({
 
       <div className="console-form">
         {creating && (
-          <form className="console-create-bar" onSubmit={onSubmit}>
-            <input aria-label="用户名" value={username} onChange={(e) => onUsernameChange(e.target.value)} autoComplete="off" placeholder="用户名" />
-            <input aria-label="初始密码" type="password" value={password} onChange={(e) => onPasswordChange(e.target.value)} autoComplete="new-password" placeholder="初始密码" />
-            <select aria-label="角色" value={role} onChange={(e) => onRoleChange(e.target.value === "admin" ? "admin" : "member")}>
+          <form className="console-create-bar" onSubmit={(event) => void handleCreate(event)}>
+            <input aria-label="用户名" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" placeholder="用户名" />
+            <input aria-label="初始密码" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" placeholder="初始密码" />
+            <select aria-label="角色" value={role} onChange={(e) => setRole(e.target.value === "admin" ? "admin" : "member")}>
               <option value="member">普通成员</option>
               <option value="admin">管理员</option>
             </select>
@@ -728,7 +720,7 @@ function UserManagementSection({
         <div className="console-list">
           {users.length ? users.map((user) => {
             const isEditing = editingUserId === user.id;
-            const navidromeUsername = navidromeUsernames[user.id] ?? user.navidromeUsername ?? user.username;
+            const navidromeName = navidromeNames[user.id] ?? user.navidromeUsername ?? user.username;
             return (
               <div className="console-user-item" key={user.id}>
                 <div className="console-kv-row">
@@ -742,10 +734,23 @@ function UserManagementSection({
                 </div>
                 {isEditing && (
                   <div className="console-user-edit">
-                    <input aria-label={`${user.username} Navidrome 用户名`} value={navidromeUsername} onChange={(e) => onNavidromeUsernameChange(user.id, e.target.value)} placeholder="手机端用户名" autoComplete="off" />
-                    <input aria-label={`${user.username} 移动端初始密码`} type="password" value={navidromePasswords[user.id] || ""} onChange={(e) => onNavidromePasswordChange(user.id, e.target.value)} placeholder="新建时填写密码" autoComplete="new-password" />
-                    <Button type="button" size="compact" variant="primary" disabled={syncingNavidromeUserId === user.id} onClick={() => onSyncUserNavidrome(user.id)}>
-                      {syncingNavidromeUserId === user.id ? "配置中…" : "保存"}
+                    <input
+                      aria-label={`${user.username} Navidrome 用户名`}
+                      value={navidromeName}
+                      onChange={(e) => setNavidromeNames((current) => ({ ...current, [user.id]: e.target.value }))}
+                      placeholder="手机端用户名"
+                      autoComplete="off"
+                    />
+                    <input
+                      aria-label={`${user.username} 移动端初始密码`}
+                      type="password"
+                      value={navidromePasswords[user.id] || ""}
+                      onChange={(e) => setNavidromePasswords((current) => ({ ...current, [user.id]: e.target.value }))}
+                      placeholder="新建时填写密码"
+                      autoComplete="new-password"
+                    />
+                    <Button type="button" size="compact" variant="primary" disabled={syncingUserId === user.id} onClick={() => void handleSync(user)}>
+                      {syncingUserId === user.id ? "配置中…" : "保存"}
                     </Button>
                   </div>
                 )}

@@ -1,11 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CSSProperties, PointerEvent, Ref } from "react";
+import type { CSSProperties, PointerEvent } from "react";
 import type { NavidromeSong } from "@myusic/shared";
 import { useGSAP } from "@gsap/react";
 import gsap from "gsap";
-import { coverUrl, type PlayerTrack } from "./playerTypes";
-import drawerCloseSoundUrl from "../assets/sound/close.mp3";
-import drawerOpenSoundUrl from "../assets/sound/open.mp3";
+import type { PlayerTrack } from "./playerTypes";
+import { RecordDrawer, SideRecord, VinylRecord } from "./turntable/TurntableSubcomponents";
+import {
+  clamp,
+  createAudioPlaybackState,
+  createFlyingRecord,
+  DEFAULT_DRAWER_MOTION_MS,
+  formatTime,
+  getInitialVolume,
+  getRecordFlight,
+  isDocumentHidden,
+  isShortcutBlockedTarget,
+  persistVolume,
+  playDrawerSound,
+  prefersReducedMotion,
+  restoreHiddenSourceRecord,
+  restoreTurntableRecord,
+  type AudioPlaybackState,
+  type DrawerSoundDirection,
+  type DrawerSoundState
+} from "./turntable/turntableUtils";
 
 const modeLoopIcon = new URL("../assets/images/table/mode-loop.webp", import.meta.url).href;
 const modeSingleIcon = new URL("../assets/images/table/mode-single.webp", import.meta.url).href;
@@ -429,7 +447,7 @@ export function TurntablePage({
       .to(record, { autoAlpha: 0, scale: 0.94, duration: 0.22, ease: "power2.inOut" });
 
     if (sourceRecord) {
-      const flyingRecord = createFlyingRecord(sourceRecord, record);
+      const flyingRecord = createFlyingRecord(sourceRecord);
       flyingRecordRef.current = flyingRecord;
       hiddenSourceRecordRef.current = sourceRecord;
       gsap.set(sourceRecord, { autoAlpha: 0 });
@@ -772,317 +790,4 @@ export function TurntablePage({
       </section>
     </main>
   );
-}
-
-function clamp(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value));
-}
-
-function isShortcutBlockedTarget(target: EventTarget | null) {
-  return isTextEntryTarget(target) || target instanceof HTMLElement && (
-    target.tagName === "BUTTON"
-    || target.tagName === "A"
-  );
-}
-
-function isTextEntryTarget(target: EventTarget | null) {
-  return target instanceof HTMLElement && (
-    target.isContentEditable
-    || target.tagName === "INPUT"
-    || target.tagName === "TEXTAREA"
-    || target.tagName === "SELECT"
-  );
-}
-
-function formatTime(value: number) {
-  if (!Number.isFinite(value) || value <= 0) return "0:00";
-  const minutes = Math.floor(value / 60);
-  const seconds = Math.floor(value % 60).toString().padStart(2, "0");
-  return `${minutes}:${seconds}`;
-}
-
-type DrawerSoundDirection = "open" | "close";
-interface AudioPlaybackState {
-  trackKey: string;
-  playing: boolean;
-  currentTime: number;
-  duration: number;
-}
-
-const DEFAULT_VOLUME = 0.8;
-const PLAYER_VOLUME_STORAGE_KEY = "myusic.player.volume";
-const DEFAULT_DRAWER_MOTION_MS = 550;
-
-function createAudioPlaybackState(trackKey = ""): AudioPlaybackState {
-  return {
-    trackKey,
-    playing: false,
-    currentTime: 0,
-    duration: 0
-  };
-}
-
-function getInitialVolume() {
-  if (typeof window === "undefined") return DEFAULT_VOLUME;
-
-  let stored: string | null = null;
-  try {
-    stored = window.localStorage.getItem(PLAYER_VOLUME_STORAGE_KEY);
-  } catch {
-    return DEFAULT_VOLUME;
-  }
-
-  const parsed = Number(stored);
-  return Number.isFinite(parsed) ? clamp(parsed, 0, 1) : DEFAULT_VOLUME;
-}
-
-function persistVolume(value: number) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(PLAYER_VOLUME_STORAGE_KEY, String(clamp(value, 0, 1)));
-  } catch {
-    // Storage can be unavailable in hardened browser contexts; playback should still work.
-  }
-}
-
-interface DrawerSoundState {
-  context: AudioContext | null;
-  loaded: Partial<Record<DrawerSoundDirection, AudioBuffer>>;
-  loading: Partial<Record<DrawerSoundDirection, Promise<AudioBuffer>>>;
-  playId: number;
-  source: AudioBufferSourceNode | null;
-}
-
-async function playDrawerSound(soundRef: { current: DrawerSoundState }, direction: DrawerSoundDirection) {
-  if (typeof window === "undefined") return DEFAULT_DRAWER_MOTION_MS;
-  const AudioContextCtor = window.AudioContext ?? (window as Window & typeof globalThis & {
-    webkitAudioContext?: typeof AudioContext;
-  }).webkitAudioContext;
-  if (!AudioContextCtor) return DEFAULT_DRAWER_MOTION_MS;
-
-  const state = soundRef.current;
-  const playId = state.playId + 1;
-  state.playId = playId;
-  const context = state.context ?? new AudioContextCtor();
-  state.context = context;
-  if (context.state === "suspended") await context.resume();
-
-  if (!state.loading[direction]) {
-    const soundUrl = direction === "open" ? drawerOpenSoundUrl : drawerCloseSoundUrl;
-    state.loading[direction] = fetch(soundUrl)
-      .then((response) => response.arrayBuffer())
-      .then((buffer) => context.decodeAudioData(buffer));
-  }
-
-  state.loaded[direction] = state.loaded[direction] ?? await state.loading[direction];
-  const buffer = state.loaded[direction];
-  if (!buffer) return DEFAULT_DRAWER_MOTION_MS;
-  const soundDurationMs = Math.max(120, Math.round(buffer.duration * 1000));
-  if (playId !== state.playId) return soundDurationMs;
-
-  try {
-    state.source?.stop();
-  } catch {
-    // The previous one-shot source may already have ended.
-  }
-  const source = context.createBufferSource();
-  const gain = context.createGain();
-  source.buffer = buffer;
-  gain.gain.value = 0.72;
-  source.connect(gain);
-  gain.connect(context.destination);
-  source.start();
-  state.source = source;
-  source.onended = () => {
-    if (state.source === source) state.source = null;
-  };
-  return soundDurationMs;
-}
-
-function VinylRecord({
-  coverUrl,
-  className = "",
-  loading,
-  spinning = false,
-  ariaLabel,
-  onClick,
-  ref
-}: {
-  coverUrl?: string;
-  className?: string;
-  loading?: "eager" | "lazy";
-  spinning?: boolean;
-  ariaLabel?: string;
-  onClick?: () => void;
-  ref?: Ref<HTMLSpanElement>;
-}) {
-  return (
-    <span
-      ref={ref}
-      className={`vinyl-record ${className} ${spinning ? "spinning" : ""}`}
-      role={onClick ? "button" : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      aria-label={ariaLabel}
-      onClick={onClick}
-      onKeyDown={onClick ? (event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onClick();
-        }
-      } : undefined}
-    >
-      <span className="vinyl-record-disc" aria-hidden="true" />
-      <span className="vinyl-record-label">
-        {coverUrl ? <img alt="" loading={loading} src={coverUrl} /> : null}
-      </span>
-      <span className="vinyl-record-hole" aria-hidden="true" />
-    </span>
-  );
-}
-
-function SideRecord({
-  side,
-  track,
-  disabled,
-  onClick
-}: {
-  side: "previous" | "next";
-  track: PlayerTrack | null;
-  disabled: boolean;
-  onClick: (sourceRecord: HTMLElement | undefined) => void;
-}) {
-  const label = side === "previous" ? "上一首" : "下一首";
-
-  return (
-    <button
-      className={`side-record side-record-${side}`}
-      type="button"
-      aria-label={label}
-      disabled={disabled}
-      onClick={(event) => onClick(event.currentTarget.querySelector<HTMLElement>(".side-record-disc") ?? undefined)}
-    >
-      <VinylRecord className="side-record-disc" coverUrl={track?.coverUrl} />
-    </button>
-  );
-}
-
-function RecordDrawer({
-  open,
-  songs,
-  currentTrackKey,
-  drawerLocked,
-  onPlay,
-  onPullPointerDown,
-  onPullPointerMove,
-  onPullPointerUp,
-  onPullPointerCancel
-}: {
-  open: boolean;
-  songs: NavidromeSong[];
-  currentTrackKey: string;
-  drawerLocked: boolean;
-  onPlay: (song: NavidromeSong, sourceRecord: HTMLElement | undefined) => void;
-  onPullPointerDown: (event: PointerEvent<HTMLButtonElement>) => void;
-  onPullPointerMove: (event: PointerEvent<HTMLButtonElement>) => void;
-  onPullPointerUp: () => void;
-  onPullPointerCancel: () => void;
-}) {
-  return (
-    <aside className="record-drawer" aria-expanded={open} aria-label="音乐库抽屉">
-      <button
-        className="drawer-pull"
-        type="button"
-        aria-label={open ? "收起音乐抽屉" : "拉开音乐抽屉"}
-        aria-expanded={open}
-        disabled={drawerLocked}
-        onPointerDown={onPullPointerDown}
-        onPointerMove={onPullPointerMove}
-        onPointerUp={onPullPointerUp}
-        onPointerCancel={onPullPointerCancel}
-      />
-
-      <section className="record-shelf" aria-label="歌曲列表">
-        {songs.map((song) => (
-          <article className={`sleeve ${currentTrackKey === `navidrome:${song.id}` ? "current" : ""}`} key={song.id}>
-            <button
-              type="button"
-              aria-label={`播放 ${song.title}`}
-              onClick={(event) => onPlay(song, event.currentTarget.querySelector<HTMLElement>(".sleeve-record") ?? undefined)}
-            >
-              <VinylRecord
-                className="sleeve-record"
-                coverUrl={coverUrl(song)}
-                loading="lazy"
-              />
-              <span className="record-note">
-                <strong>{song.title}</strong>
-                <span>{song.artist || "Unknown"}</span>
-                {song.album ? <span>{song.album}</span> : null}
-                <small>{formatDuration(song.duration)}</small>
-              </span>
-            </button>
-          </article>
-        ))}
-      </section>
-    </aside>
-  );
-}
-
-function prefersReducedMotion() {
-  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function isDocumentHidden() {
-  return typeof document !== "undefined" && document.visibilityState === "hidden";
-}
-
-function createFlyingRecord(sourceRecord: HTMLElement, targetRecord: HTMLElement) {
-  const flyingRecord = sourceRecord.cloneNode(true) as HTMLElement;
-  const sourceRect = sourceRecord.getBoundingClientRect();
-  flyingRecord.classList.add("flying-record");
-  flyingRecord.classList.remove("spinning");
-  flyingRecord.dataset.from = JSON.stringify({
-    autoAlpha: 1,
-    x: sourceRect.left,
-    y: sourceRect.top,
-    width: sourceRect.width,
-    height: sourceRect.height,
-    scale: 1
-  });
-  gsap.set(flyingRecord, JSON.parse(flyingRecord.dataset.from));
-  return flyingRecord;
-}
-
-function getRecordFlight(flyingRecord: HTMLElement, targetRecord: HTMLElement) {
-  const sourceRect = flyingRecord.getBoundingClientRect();
-  const targetRect = targetRecord.getBoundingClientRect();
-  const targetScale = targetRect.width / sourceRect.width;
-  const liftY = sourceRect.top - Math.max(42, window.innerHeight * 0.07);
-  return {
-    liftX: sourceRect.left,
-    liftY,
-    approachX: targetRect.left + targetRect.width * 0.04,
-    approachY: targetRect.top - Math.max(30, targetRect.height * 0.1),
-    targetX: targetRect.left,
-    targetY: targetRect.top,
-    targetScale
-  };
-}
-
-function restoreHiddenSourceRecord(sourceRecordRef: { current: HTMLElement | null }) {
-  if (!sourceRecordRef.current) return;
-  gsap.set(sourceRecordRef.current, { clearProps: "opacity,visibility" });
-  sourceRecordRef.current = null;
-}
-
-function restoreTurntableRecord(recordRef: { current: HTMLElement | null }) {
-  if (!recordRef.current) return;
-  gsap.set(recordRef.current, { clearProps: "opacity,visibility,scale" });
-}
-
-function formatDuration(seconds?: number) {
-  if (!seconds) return "--:--";
-  const minutes = Math.floor(seconds / 60);
-  const rest = Math.floor(seconds % 60).toString().padStart(2, "0");
-  return `${minutes}:${rest}`;
 }
