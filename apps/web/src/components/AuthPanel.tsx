@@ -17,7 +17,7 @@ export interface AuthPanelProps {
   onDoorOpened?: () => void;
 }
 
-const DOOR_OPEN_DURATION_MS = 980;
+const DOOR_OPEN_DURATION_MS = 940;
 
 export function AuthPanel({
   status,
@@ -116,13 +116,10 @@ export function AuthPanel({
 
   return (
     <main className={`auth-door-scene ${opening ? "is-opening" : ""}`}>
-      <div className="auth-door-veil" aria-hidden="true" />
-
-      <div className="auth-door-stage">
-        <div
-          className="auth-door-leaf"
-          style={{ backgroundImage: `url(${doorSurfaceUrl})` }}
-        >
+      <div
+        className="auth-door-leaf"
+        style={{ backgroundImage: `url(${doorSurfaceUrl})` }}
+      >
           <header className="auth-plaque-wrap">
             <img className="auth-plaque-img" src={doorPlaqueUrl} alt="MYusic" draggable={false} />
           </header>
@@ -232,8 +229,9 @@ export function AuthPanel({
               </button>
             </form>
           )}
-        </div>
       </div>
+
+      <div className="auth-door-curtain" aria-hidden="true" />
     </main>
   );
 }
