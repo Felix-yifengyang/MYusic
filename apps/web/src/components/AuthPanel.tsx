@@ -17,7 +17,7 @@ export interface AuthPanelProps {
   onDoorOpened?: () => void;
 }
 
-const DOOR_OPEN_DURATION_MS = 1080;
+const DOOR_OPEN_DURATION_MS = 980;
 
 export function AuthPanel({
   status,
@@ -116,7 +116,7 @@ export function AuthPanel({
 
   return (
     <main className={`auth-door-scene ${opening ? "is-opening" : ""}`}>
-      {!opening && <div className="auth-door-veil" aria-hidden="true" />}
+      <div className="auth-door-veil" aria-hidden="true" />
 
       <div className="auth-door-stage">
         <div

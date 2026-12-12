@@ -77,7 +77,6 @@ export function App() {
   const [authStatus, setAuthStatus] = useState<AuthStatus | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [doorOpening, setDoorOpening] = useState(false);
-  const [doorPreview, setDoorPreview] = useState<"door" | "door-setup" | "">(() => readDevDoorPreview());
   const [frontendPreview, setFrontendPreview] = useState(false);
   const [status, setStatus] = useState<RuntimeStatus | null>(null);
   const [jobs, setJobs] = useState<DownloadJob[]>([]);
@@ -324,10 +323,6 @@ export function App() {
   }
 
   async function initializeAdmin(username: string, password: string) {
-    if (doorPreview) {
-      await simulateDevDoorUnlock(password);
-      return;
-    }
     await initializeAdminApi(username, password);
     const nextAuth = await verifySession();
     setAuthStatus(nextAuth);
@@ -336,24 +331,11 @@ export function App() {
   }
 
   async function login(username: string, password: string) {
-    if (doorPreview) {
-      await simulateDevDoorUnlock(password);
-      return;
-    }
     await loginApi(username, password);
     const nextAuth = await verifySession();
     setAuthStatus(nextAuth);
     setDoorOpening(true);
     void boot();
-  }
-
-  async function simulateDevDoorUnlock(password: string) {
-    await new Promise((resolve) => window.setTimeout(resolve, 180));
-    if (password === "wrong") {
-      throw new Error("用户名或密码不正确。");
-    }
-    setDoorOpening(true);
-    setDoorPreview("");
   }
 
   async function logout() {
@@ -957,10 +939,7 @@ export function App() {
 
   const isCheckingAuth = authLoading || !authStatus;
   const needsAuth = isCheckingAuth || Boolean(authStatus.enabled && !authStatus.authenticated);
-  const showAuthDoor = needsAuth || Boolean(doorPreview) || doorOpening;
-  const doorAuthStatus = doorPreview
-    ? { enabled: true, setupRequired: doorPreview === "door-setup", authenticated: false }
-    : (authStatus ?? undefined);
+  const showAuthDoor = needsAuth || doorOpening;
 
   function openManagedView(view: ManagedView) {
     setDrawerOpen(false);
@@ -1135,8 +1114,8 @@ export function App() {
       {showAuthDoor && (
         <AuthPanel
           key="auth-door"
-          status={doorAuthStatus}
-          loading={!doorPreview && isCheckingAuth}
+          status={authStatus ?? undefined}
+          loading={isCheckingAuth}
           loadingError={error}
           opening={doorOpening}
           onInitializeAdmin={initializeAdmin}
@@ -1162,12 +1141,6 @@ function canUseFrontendPreview(caught: unknown) {
 function isFrontendDevServer() {
   const host = window.location.hostname;
   return window.location.port === "3000" && (host === "127.0.0.1" || host === "localhost");
-}
-
-function readDevDoorPreview(): "door" | "door-setup" | "" {
-  if (typeof window === "undefined" || !isFrontendDevServer()) return "";
-  const mode = new URLSearchParams(window.location.search).get("preview");
-  return mode === "door" || mode === "door-setup" ? mode : "";
 }
 
 function createPreviewStatus(): RuntimeStatus {
