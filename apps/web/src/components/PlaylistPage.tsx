@@ -96,7 +96,13 @@ export function PlaylistPage({
   return (
     <main className={`playlist-page ${!active ? "is-inactive" : ""}`} aria-hidden={!active}>
       <button className="playlist-exit-zone" type="button" aria-label="返回房间" onClick={onExitToRoom} />
-      <section className="playlist-workspace" aria-label="歌单">
+      <section
+        className="playlist-workspace"
+        aria-label="歌单"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) onExitToRoom();
+        }}
+      >
         <div className="playlist-object">
           <img className="playlist-backboard" src={backboardAsset} alt="" draggable={false} />
           <img className="playlist-sheet" src={sheetAsset} alt="" draggable={false} />

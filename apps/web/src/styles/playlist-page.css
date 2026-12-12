@@ -5,8 +5,9 @@
   min-height: 100dvh;
   overflow: hidden;
   background:
-    radial-gradient(circle at 58% 22%, rgba(247, 205, 142, .08), transparent 28%),
-    linear-gradient(180deg, #1a110d 0%, #0f0a08 100%);
+    radial-gradient(circle at 50% 48%, rgba(44, 24, 10, .06), rgba(34, 18, 7, .42) 85%),
+    url("../assets/images/room/bg-room.webp") 36% 32% / max(260vw, 380dvh) auto no-repeat,
+    #c68e4c;
 }
 
 .playlist-page.is-inactive {
@@ -30,17 +31,21 @@
 
 .playlist-exit-zone:hover,
 .playlist-exit-zone:focus-visible {
-  background: linear-gradient(180deg, rgba(255, 218, 158, .14), transparent);
+  background: linear-gradient(180deg, rgba(255, 218, 158, .18), transparent);
+}
+
+.playlist-exit-zone:hover ~ .playlist-workspace .playlist-object,
+.playlist-exit-zone:focus-visible ~ .playlist-workspace .playlist-object {
+  transform: scale(.97);
 }
 
 .playlist-workspace {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: min(1180px, calc(100vw - 36px));
+  width: 100%;
   min-height: 100dvh;
-  margin: 0 auto;
-  padding: 42px 0;
+  padding: 42px 18px;
 }
 
 .playlist-object {
@@ -55,6 +60,8 @@
   width: min(52vh, 560px, calc(100vw - 36px));
   aspect-ratio: 867 / 1414;
   filter: drop-shadow(0 30px 28px rgba(0, 0, 0, .42));
+  transform-origin: center bottom;
+  transition: transform 220ms ease;
 }
 
 .playlist-backboard,
