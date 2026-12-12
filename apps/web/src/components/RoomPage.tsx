@@ -72,6 +72,7 @@ interface RoomWeatherStyle extends CSSProperties {
 
 interface RoomPageProps {
   active: boolean;
+  isPlaying: boolean;
   onEnterTable: () => void;
   onEnterCabinet: () => void;
   onEnterComputer: () => void;
@@ -80,6 +81,7 @@ interface RoomPageProps {
 
 export function RoomPage({
   active,
+  isPlaying,
   onEnterTable,
   onEnterCabinet,
   onEnterComputer,
@@ -121,7 +123,7 @@ export function RoomPage({
     >
       <div className="room-stage" style={roomStyle}>
       <button
-        className="room-table-entry"
+        className={`room-table-entry ${isPlaying ? "is-playing" : ""}`}
         type="button"
         aria-label="进入唱片机"
         onClick={onEnterTable}
@@ -132,6 +134,12 @@ export function RoomPage({
           aria-hidden="true"
           draggable={false}
         />
+        {isPlaying ? (
+          <span className="room-table-notes" aria-hidden="true">
+            <PixelRoomNote className="room-note-a" variant="single" />
+            <PixelRoomNote className="room-note-b" variant="double" />
+          </span>
+        ) : null}
       </button>
       <button
         className="room-cabinet-entry"
@@ -174,6 +182,27 @@ export function RoomPage({
       </button>
       </div>
     </main>
+  );
+}
+
+function PixelRoomNote({ className, variant }: { className: string; variant: "single" | "double" }) {
+  if (variant === "single") {
+    return (
+      <svg className={`room-pixel-note ${className}`} viewBox="0 0 8 10" shapeRendering="crispEdges" aria-hidden="true">
+        <rect x="4" y="1" width="3" height="2" fill="currentColor" />
+        <rect x="4" y="3" width="1" height="5" fill="currentColor" />
+        <rect x="2" y="6" width="3" height="3" fill="currentColor" />
+      </svg>
+    );
+  }
+  return (
+    <svg className={`room-pixel-note ${className}`} viewBox="0 0 11 11" shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="3" y="1" width="7" height="2" fill="currentColor" />
+      <rect x="3" y="3" width="1" height="5" fill="currentColor" />
+      <rect x="9" y="3" width="1" height="4" fill="currentColor" />
+      <rect x="1" y="7" width="3" height="3" fill="currentColor" />
+      <rect x="7" y="6" width="3" height="3" fill="currentColor" />
+    </svg>
   );
 }
 

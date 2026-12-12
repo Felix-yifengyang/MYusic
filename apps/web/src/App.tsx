@@ -92,6 +92,7 @@ export function App() {
   const [nextShuffleIndex, setNextShuffleIndex] = useState(-1);
   const [autoPlayTrack, setAutoPlayTrack] = useState(true);
   const [initialSeekTime, setInitialSeekTime] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
   const [duplicateIngestion, setDuplicateIngestion] = useState<IngestionRecord | null>(null);
@@ -116,6 +117,7 @@ export function App() {
   const savedSessionRef = useRef<SavedPlaybackSession | null>(readSavedPlaybackSession());
   const restoredSessionRef = useRef(false);
   const playbackTimeRef = useRef(0);
+  const playbackControlRef = useRef<{ toggle: () => void } | null>(null);
   const activeViewRef = useRef<AppView>("player");
   const roomViewRef = useRef<RoomView>("room");
   const authStatusRef = useRef<AuthStatus | null>(null);
@@ -240,6 +242,22 @@ export function App() {
       currentTime: playbackTimeRef.current
     });
   }, [playMode, turntableSongs, queueIndex]);
+
+  useEffect(() => {
+    if (!nowPlaying) return;
+
+    const handleGlobalSpace = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.code !== "Space") return;
+      if (isTextInputTarget(event.target)) return;
+      if (document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      playbackControlRef.current?.toggle();
+    };
+
+    window.addEventListener("keydown", handleGlobalSpace);
+    return () => window.removeEventListener("keydown", handleGlobalSpace);
+  }, [nowPlaying]);
 
   useEffect(() => {
     if (activeView !== "collect") return;
@@ -981,6 +999,7 @@ export function App() {
     <>
       <RoomPage
         active={roomView === "room"}
+        isPlaying={isPlaying}
         onEnterTable={() => setRoomView("table")}
         onEnterCabinet={() => setRoomView("cabinet")}
         onEnterComputer={enterComputer}
@@ -1103,6 +1122,8 @@ export function App() {
           autoPlay={autoPlayTrack}
           initialSeekTime={initialSeekTime}
           drawerOpen={drawerOpen}
+          playbackControlRef={playbackControlRef}
+          onPlayingChange={setIsPlaying}
           onDrawerOpenChange={setDrawerOpen}
           onPlay={playFromPlaylist}
           onCyclePlayMode={cyclePlayMode}
@@ -1240,6 +1261,15 @@ function persistPlaybackSession(session: SavedPlaybackSession) {
   } catch {
     // Storage can be unavailable in hardened browser contexts.
   }
+}
+
+function isTextInputTarget(target: EventTarget | null) {
+  return target instanceof HTMLElement && (
+    target.isContentEditable
+    || target.tagName === "INPUT"
+    || target.tagName === "TEXTAREA"
+    || target.tagName === "SELECT"
+  );
 }
 
 function pickRandomIndex(length: number, exclude: number) {

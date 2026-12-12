@@ -139,3 +139,88 @@
   outline: 3px solid rgba(255, 226, 177, .92);
   outline-offset: 6px;
 }
+
+/* Living room status cue: floating pixel notes above turntable while playing */
+.room-table-notes {
+  position: absolute;
+  top: -12%;
+  left: 34%;
+  width: 28%;
+  height: 28%;
+  pointer-events: none;
+}
+
+.room-pixel-note {
+  position: absolute;
+  color: #f7dba0;
+  filter: drop-shadow(0 1px 0 #1f1208) drop-shadow(0 0 6px rgba(247, 219, 160, .45));
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.room-note-a {
+  left: 22%;
+  bottom: 18%;
+  width: clamp(12px, 1.1vw, 18px);
+  height: auto;
+  animation: room-note-float-a 3.4s ease-out infinite;
+}
+
+.room-note-b {
+  left: 56%;
+  bottom: 24%;
+  width: clamp(14px, 1.3vw, 21px);
+  height: auto;
+  animation: room-note-float-b 3.9s ease-out 1.7s infinite;
+}
+
+@keyframes room-note-float-a {
+  0% {
+    opacity: 0;
+    transform: translate(0, 6px) scale(.85);
+  }
+  18% {
+    opacity: .9;
+  }
+  75% {
+    opacity: .65;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-10px, -28px) scale(1.05);
+  }
+}
+
+@keyframes room-note-float-b {
+  0% {
+    opacity: 0;
+    transform: translate(0, 6px) scale(.85);
+  }
+  20% {
+    opacity: .85;
+  }
+  75% {
+    opacity: .6;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(11px, -32px) scale(1.04);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-note-a,
+  .room-note-b {
+    animation: none;
+  }
+
+  .room-note-a {
+    opacity: .75;
+    transform: translate(-4px, -10px);
+  }
+
+  .room-note-b {
+    opacity: .65;
+    transform: translate(6px, -16px);
+  }
+}

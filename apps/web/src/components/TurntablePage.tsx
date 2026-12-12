@@ -33,6 +33,8 @@ export interface TurntablePageProps {
   autoPlay: boolean;
   initialSeekTime: number;
   drawerOpen: boolean;
+  playbackControlRef?: { current: { toggle: () => void } | null };
+  onPlayingChange?: (playing: boolean) => void;
   onDrawerOpenChange: (open: boolean) => void;
   onPlay: (song: NavidromeSong) => void;
   onCyclePlayMode: () => void;
@@ -56,6 +58,8 @@ export function TurntablePage({
   autoPlay,
   initialSeekTime,
   drawerOpen,
+  playbackControlRef,
+  onPlayingChange,
   onDrawerOpenChange,
   onPlay,
   onCyclePlayMode,
@@ -147,10 +151,24 @@ export function TurntablePage({
 
   useEffect(() => {
     document.title = currentTrack && playing ? `${currentTrack.title} - MYusic` : "MYusic";
+    onPlayingChange?.(Boolean(currentTrack && playing));
     return () => {
       document.title = "MYusic";
+      onPlayingChange?.(false);
     };
-  }, [currentTrack, playing]);
+  }, [currentTrack, playing, onPlayingChange]);
+
+  useEffect(() => {
+    if (!playbackControlRef) return;
+    playbackControlRef.current = {
+      toggle: () => {
+        void togglePlayback();
+      }
+    };
+    return () => {
+      playbackControlRef.current = null;
+    };
+  });
 
   const mediaActionsRef = useRef({
     play: () => { void audioRef.current?.play().catch(() => undefined); },
@@ -307,14 +325,6 @@ export function TurntablePage({
       if (event.key === "Escape" && !drawerOpen) {
         event.preventDefault();
         onExitToRoom();
-        return;
-      }
-
-      if (event.code === "Space") {
-        if (isTextEntryTarget(event.target)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (currentTrack) void togglePlayback();
         return;
       }
 
